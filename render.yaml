@@ -19,9 +19,9 @@ services:
       - key: SECRET_KEY
         generateValue: true
       - key: CORS_ORIGINS
-        value: '["https://schoolos.app","https://www.schoolos.app","https://school-os.vercel.app","https://educationos.vercel.app","https://educationosai.vercel.app"]'
+        value: '["https://schoolos.app","https://www.schoolos.app","https://school-os.vercel.app","https://educationosbd.com","https://www.educationosbd.com","https://educationos.vercel.app","https://educationosai.vercel.app"]'
       - key: CORS_ORIGIN_REGEX
-        value: '^https://([a-zA-Z0-9_-]+\.)?(vercel\.app|schoolos\.app)$'
+        value: '^https://([a-zA-Z0-9_-]+\.)?(vercel\.app|schoolos\.app|educationosbd\.com)$'
       - key: ACCESS_TOKEN_EXPIRE_MINUTES
         value: "60"
       - key: REFRESH_TOKEN_EXPIRE_DAYS
@@ -30,4 +30,26 @@ services:
         value: "Asia/Dhaka"
       - key: DEFAULT_TENANT_ID
         value: "1dcd99ff-0c62-4a45-a6d9-a06a6b5b3b31"
+      - key: EMAIL_PROVIDER
+        value: resend
+      - key: RESEND_API_KEY
+        sync: false
+      - key: RESEND_WEBHOOK_SECRET
+        sync: false
+      - key: RESEND_FROM_SECURITY
+        value: "EducationOS Security <security@educationosbd.com>"
+      - key: RESEND_FROM_BILLING
+        value: "EducationOS Billing <billing@educationosbd.com>"
+      - key: RESEND_FROM_NOREPLY
+        value: "EducationOS <noreply@educationosbd.com>"
+      - key: RESEND_FROM_OFFERS
+        value: "EducationOS Offers <offers@educationosbd.com>"
+      - key: APP_PUBLIC_URL
+        value: "https://www.educationosbd.com"
+      - key: SUPABASE_AUTH_MANAGED_EMAILS
+        value: "true"
+      - key: RESEND_USE_PUBLISHED_TEMPLATES
+        value: "true"
+      - key: RESEND_TEMPLATE_HTML_FALLBACK
+        value: "true"
 

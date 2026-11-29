@@ -1,9 +1,13 @@
+import hashlib
+import logging
 import uuid
 import jwt
 
 from typing import Any, List, Optional
 from datetime import date, datetime, timezone
-from fastapi import APIRouter, Depends, HTTPException, Query, status
+from fastapi import APIRouter, BackgroundTasks, Depends, HTTPException, Query, status
+
+_stu_logger = logging.getLogger("educationos.students")
 from sqlalchemy.orm import Session
 from sqlalchemy import or_, func
 from pydantic import BaseModel, ConfigDict
@@ -939,6 +943,7 @@ def get_student_detail(
 @router.post("/{student_id}/portal/provision", status_code=status.HTTP_200_OK)
 def provision_student_portal(
     student_id: uuid.UUID,
+    background_tasks: BackgroundTasks,
     db: Session = Depends(get_db),
     tenant_id: str = Depends(get_current_tenant_id),
     claims: dict = Depends(require_roles(["admin"]))
@@ -955,6 +960,35 @@ def provision_student_portal(
         student_id=student.id,
         created_by_user_id=claims.get("user_id")
     )
+    try:
+        from app.services.email_service import enqueue_templated_email, schedule_background_dispatch
+        from app.services.institution import get_institution_profile
+        link = db.query(GuardianStudentLink).filter(GuardianStudentLink.student_id == student.id, GuardianStudentLink.tenant_id == tid).first()
+        target_email = None
+        if link:
+            g = db.query(Guardian).filter(Guardian.id == link.guardian_id, Guardian.tenant_id == tid).first()
+            if g and g.email:
+                target_email = g.email.strip().lower()
+        if target_email:
+            inst = get_institution_profile(db, tid)
+            item = enqueue_templated_email(
+                db,
+                tenant_id=tid,
+                to_email=target_email,
+                template_key="student_invitation",
+                context={
+                    "student_name": f"{student.first_name} {student.last_name}".strip(),
+                    "school_name": inst.name,
+                    "admission_number": student.admission_number,
+                    "role": "Student",
+                    "activation_url": f"/activate?token={raw_token}",
+                },
+                idempotency_key=f"student_portal_invite:{student.id}:{hashlib.sha256(raw_token.encode()).hexdigest()[:12]}",
+                commit=True,
+            )
+            schedule_background_dispatch(background_tasks, db, item)
+    except Exception as exc:
+        _stu_logger.warning("Optional student portal invite email skipped: %s", type(exc).__name__)
     return {
         "student_id": str(student.id),
         "admission_number": student.admission_number,

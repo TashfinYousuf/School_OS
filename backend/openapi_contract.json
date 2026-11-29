@@ -5932,6 +5932,87 @@
         "title": "MarkEntryItem",
         "type": "object"
       },
+      "MarketingOptInPayload": {
+        "properties": {
+          "email": {
+            "format": "email",
+            "title": "Email",
+            "type": "string"
+          },
+          "source": {
+            "maxLength": 100,
+            "minLength": 2,
+            "title": "Source",
+            "type": "string"
+          },
+          "topic_id": {
+            "anyOf": [
+              {
+                "maxLength": 64,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Topic Id"
+          }
+        },
+        "required": [
+          "email",
+          "source"
+        ],
+        "title": "MarketingOptInPayload",
+        "type": "object"
+      },
+      "MarketingUnsubscribePayload": {
+        "properties": {
+          "email": {
+            "anyOf": [
+              {
+                "format": "email",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Email"
+          },
+          "source": {
+            "default": "preference_center",
+            "maxLength": 100,
+            "minLength": 2,
+            "title": "Source",
+            "type": "string"
+          },
+          "token": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Token"
+          },
+          "topic_id": {
+            "anyOf": [
+              {
+                "maxLength": 64,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Topic Id"
+          }
+        },
+        "title": "MarketingUnsubscribePayload",
+        "type": "object"
+      },
       "MessageOut": {
         "properties": {
           "attachment_type": {
@@ -7371,6 +7452,71 @@
         "title": "PromotionStudentItem",
         "type": "object"
       },
+      "PromotionalSendPayload": {
+        "properties": {
+          "campaign_key": {
+            "anyOf": [
+              {
+                "maxLength": 64,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Campaign Key"
+          },
+          "cta_label": {
+            "default": "Explore Plans",
+            "maxLength": 60,
+            "minLength": 2,
+            "title": "Cta Label",
+            "type": "string"
+          },
+          "cta_url": {
+            "default": "/pricing",
+            "maxLength": 300,
+            "title": "Cta Url",
+            "type": "string"
+          },
+          "headline": {
+            "maxLength": 180,
+            "minLength": 3,
+            "title": "Headline",
+            "type": "string"
+          },
+          "message": {
+            "maxLength": 4000,
+            "minLength": 5,
+            "title": "Message",
+            "type": "string"
+          },
+          "recipients": {
+            "items": {
+              "format": "email",
+              "type": "string"
+            },
+            "maxItems": 100,
+            "minItems": 1,
+            "title": "Recipients",
+            "type": "array"
+          },
+          "subject": {
+            "maxLength": 180,
+            "minLength": 3,
+            "title": "Subject",
+            "type": "string"
+          }
+        },
+        "required": [
+          "recipients",
+          "subject",
+          "headline",
+          "message"
+        ],
+        "title": "PromotionalSendPayload",
+        "type": "object"
+      },
       "PublishResultsPayload": {
         "properties": {
           "class_name": {
@@ -8163,6 +8309,113 @@
           "body"
         ],
         "title": "SendAlertPayload",
+        "type": "object"
+      },
+      "SendInvoiceEmailPayload": {
+        "properties": {
+          "invoice_type": {
+            "default": "saas_billing",
+            "enum": [
+              "saas_billing",
+              "student_fee"
+            ],
+            "title": "Invoice Type",
+            "type": "string"
+          },
+          "payment_id": {
+            "anyOf": [
+              {
+                "format": "uuid",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Payment Id"
+          },
+          "payment_reference": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Payment Reference"
+          },
+          "recipient_email": {
+            "anyOf": [
+              {
+                "format": "email",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Recipient Email"
+          }
+        },
+        "title": "SendInvoiceEmailPayload",
+        "type": "object"
+      },
+      "SendReminderEmailPayload": {
+        "properties": {
+          "amount": {
+            "anyOf": [
+              {
+                "maxLength": 32,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Amount"
+          },
+          "currency": {
+            "default": "BDT",
+            "maxLength": 8,
+            "title": "Currency",
+            "type": "string"
+          },
+          "due_info": {
+            "default": "Payment is pending. Please settle to avoid service interruption.",
+            "maxLength": 300,
+            "title": "Due Info",
+            "type": "string"
+          },
+          "invoice_number": {
+            "maxLength": 64,
+            "minLength": 3,
+            "title": "Invoice Number",
+            "type": "string"
+          },
+          "recipient_email": {
+            "format": "email",
+            "title": "Recipient Email",
+            "type": "string"
+          },
+          "reminder_key": {
+            "anyOf": [
+              {
+                "maxLength": 64,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Reminder Key"
+          }
+        },
+        "required": [
+          "recipient_email",
+          "invoice_number"
+        ],
+        "title": "SendReminderEmailPayload",
         "type": "object"
       },
       "SocraticDialogueRequest": {
@@ -17258,7 +17511,7 @@
     },
     "/api/v1/auth/email-verification/request": {
       "post": {
-        "description": "Issues 6-digit numeric OTP and email verification token.",
+        "description": "Issues 6-digit numeric OTP and email verification token (unless Supabase Auth owns verification).",
         "operationId": "request_email_verification_api_v1_auth_email_verification_request_post",
         "parameters": [
           {
@@ -17374,7 +17627,7 @@
     },
     "/api/v1/auth/forgot-password": {
       "post": {
-        "description": "Public Endpoint: Initiates password reset for any registered email.\nGenerates a cryptographically random single-use token and records dispatch in outbox.\nReturns constant response to prevent account enumeration.",
+        "description": "Public Endpoint: Initiates password reset for any registered email.\nGenerates a cryptographically random single-use token and records dispatch in outbox.\nIf SUPABASE_AUTH_MANAGED_EMAILS=true, skips FastAPI email dispatch so Supabase owns it.\nReturns constant response to prevent account enumeration.",
         "operationId": "request_password_reset_api_v1_auth_forgot_password_post",
         "requestBody": {
           "content": {
@@ -20040,7 +20293,7 @@
     },
     "/api/v1/communication/dispatch-email": {
       "post": {
-        "description": "Dispatches an Email notification via configured SMTP server.\nReturns truthful DeliveryResult (SENT, NOT_CONFIGURED, or FAILED).",
+        "description": "Dispatches a transactional Email notification via the configured provider.\nEnforces rate limiting, recipient validation, and header injection guards.",
         "operationId": "dispatch_email_notification_api_v1_communication_dispatch_email_post",
         "parameters": [
           {
@@ -20803,6 +21056,581 @@
         "summary": "Get Operational Kpi",
         "tags": [
           "Daily Operations Dashboard"
+        ]
+      }
+    },
+    "/api/v1/email/delivery-logs": {
+      "get": {
+        "description": "Lists sanitized email delivery statuses, provider message IDs, and webhook events\nfor the verified tenant (excludes raw HTML bodies, tokens, OTPs, and secrets).",
+        "operationId": "list_email_delivery_logs_api_v1_email_delivery_logs_get",
+        "parameters": [
+          {
+            "in": "query",
+            "name": "limit",
+            "required": false,
+            "schema": {
+              "default": 25,
+              "maximum": 100,
+              "minimum": 1,
+              "title": "Limit",
+              "type": "integer"
+            }
+          },
+          {
+            "in": "header",
+            "name": "X-Tenant-ID",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "X-Tenant-Id"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "security": [
+          {
+            "OAuth2PasswordBearer": []
+          }
+        ],
+        "summary": "List Email Delivery Logs",
+        "tags": [
+          "Production Email & Compliance"
+        ]
+      }
+    },
+    "/api/v1/email/invoices/{invoice_id}/send": {
+      "post": {
+        "description": "Verifies authoritative payment confirmation (PAID/COMPLETED), generates/stores\nthe PDF invoice, and dispatches an idempotent billing receipt email with PDF attached.",
+        "operationId": "send_verified_invoice_email_api_v1_email_invoices__invoice_id__send_post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "invoice_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Invoice Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "header",
+            "name": "X-Tenant-ID",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "X-Tenant-Id"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/SendInvoiceEmailPayload"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "security": [
+          {
+            "OAuth2PasswordBearer": []
+          }
+        ],
+        "summary": "Send Verified Invoice Email",
+        "tags": [
+          "Production Email & Compliance"
+        ]
+      }
+    },
+    "/api/v1/email/marketing/opt-in": {
+      "post": {
+        "description": "Records explicit promotional email opt-in with timestamp and consent source\nfor topic 'EducationOS Offers & Updates' (0c0c35df-f976-4b17-b3ff-0f13138fcd83).",
+        "operationId": "opt_in_marketing_topic_api_v1_email_marketing_opt_in_post",
+        "parameters": [
+          {
+            "in": "header",
+            "name": "X-Tenant-ID",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "X-Tenant-Id"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/MarketingOptInPayload"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "security": [
+          {
+            "OAuth2PasswordBearer": []
+          }
+        ],
+        "summary": "Opt In Marketing Topic",
+        "tags": [
+          "Production Email & Compliance"
+        ]
+      }
+    },
+    "/api/v1/email/marketing/unsubscribe": {
+      "post": {
+        "description": "Unsubscribes an email from promotional offers via signed token or explicit request.",
+        "operationId": "unsubscribe_marketing_topic_api_v1_email_marketing_unsubscribe_post",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/MarketingUnsubscribePayload"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Unsubscribe Marketing Topic",
+        "tags": [
+          "Production Email & Compliance"
+        ]
+      }
+    },
+    "/api/v1/email/payment-reminders/send": {
+      "post": {
+        "description": "Queues an idempotent billing payment reminder email.",
+        "operationId": "send_payment_reminder_email_api_v1_email_payment_reminders_send_post",
+        "parameters": [
+          {
+            "in": "header",
+            "name": "X-Tenant-ID",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "X-Tenant-Id"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/SendReminderEmailPayload"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "202": {
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "security": [
+          {
+            "OAuth2PasswordBearer": []
+          }
+        ],
+        "summary": "Send Payment Reminder Email",
+        "tags": [
+          "Production Email & Compliance"
+        ]
+      }
+    },
+    "/api/v1/email/promotional/send": {
+      "post": {
+        "description": "Queues promotional emails strictly for recipients who explicitly opted in\nto 'EducationOS Offers & Updates' (0c0c35df-f976-4b17-b3ff-0f13138fcd83).\nNever imports or sends to unconsented addresses.",
+        "operationId": "send_promotional_campaign_email_api_v1_email_promotional_send_post",
+        "parameters": [
+          {
+            "in": "header",
+            "name": "X-Tenant-ID",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "X-Tenant-Id"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/PromotionalSendPayload"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "202": {
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "security": [
+          {
+            "OAuth2PasswordBearer": []
+          }
+        ],
+        "summary": "Send Promotional Campaign Email",
+        "tags": [
+          "Production Email & Compliance"
+        ]
+      }
+    },
+    "/api/v1/email/suppressions/check": {
+      "get": {
+        "description": "Checks whether a specific email address is currently suppressed or opted into offers.",
+        "operationId": "check_recipient_suppression_status_api_v1_email_suppressions_check_get",
+        "parameters": [
+          {
+            "in": "query",
+            "name": "email",
+            "required": true,
+            "schema": {
+              "format": "email",
+              "title": "Email",
+              "type": "string"
+            }
+          },
+          {
+            "in": "header",
+            "name": "X-Tenant-ID",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "X-Tenant-Id"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "security": [
+          {
+            "OAuth2PasswordBearer": []
+          }
+        ],
+        "summary": "Check Recipient Suppression Status",
+        "tags": [
+          "Production Email & Compliance"
+        ]
+      }
+    },
+    "/api/v1/email/templates": {
+      "get": {
+        "description": "Lists registered email templates, Resend published aliases, and sender categories.",
+        "operationId": "get_email_templates_catalog_api_v1_email_templates_get",
+        "parameters": [
+          {
+            "in": "query",
+            "name": "include_resend_remote",
+            "required": false,
+            "schema": {
+              "default": false,
+              "title": "Include Resend Remote",
+              "type": "boolean"
+            }
+          },
+          {
+            "in": "header",
+            "name": "X-Tenant-ID",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "X-Tenant-Id"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "security": [
+          {
+            "OAuth2PasswordBearer": []
+          }
+        ],
+        "summary": "Get Email Templates Catalog",
+        "tags": [
+          "Production Email & Compliance"
+        ]
+      }
+    },
+    "/api/v1/email/unsubscribe": {
+      "get": {
+        "description": "RFC 8058 One-Click List-Unsubscribe endpoint.\nVerifies cryptographic HMAC token and persists opt-out immediately.",
+        "operationId": "one_click_unsubscribe_api_v1_email_unsubscribe_get",
+        "parameters": [
+          {
+            "in": "query",
+            "name": "token",
+            "required": true,
+            "schema": {
+              "minLength": 16,
+              "title": "Token",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "One Click Unsubscribe",
+        "tags": [
+          "Production Email & Compliance"
+        ]
+      },
+      "post": {
+        "description": "RFC 8058 One-Click List-Unsubscribe endpoint.\nVerifies cryptographic HMAC token and persists opt-out immediately.",
+        "operationId": "one_click_unsubscribe_api_v1_email_unsubscribe_post",
+        "parameters": [
+          {
+            "in": "query",
+            "name": "token",
+            "required": true,
+            "schema": {
+              "minLength": 16,
+              "title": "Token",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "One Click Unsubscribe",
+        "tags": [
+          "Production Email & Compliance"
         ]
       }
     },
@@ -28720,6 +29548,86 @@
         ]
       }
     },
+    "/api/v1/webhooks/resend": {
+      "post": {
+        "description": "Receives signed Resend delivery lifecycle webhooks:\nemail.sent, email.delivered, email.delivery_delayed, email.bounced,\nemail.complained, email.failed.",
+        "operationId": "handle_resend_webhook_api_v1_webhooks_resend_post",
+        "parameters": [
+          {
+            "in": "header",
+            "name": "svix-id",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Svix-Id"
+            }
+          },
+          {
+            "in": "header",
+            "name": "svix-timestamp",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Svix-Timestamp"
+            }
+          },
+          {
+            "in": "header",
+            "name": "svix-signature",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Svix-Signature"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Handle Resend Webhook",
+        "tags": [
+          "Provider Webhooks"
+        ]
+      }
+    },
     "/api/v1/workspaces": {
       "get": {
         "operationId": "get_tenant_workspaces_list_api_v1_workspaces_get",
@@ -29313,7 +30221,7 @@
     },
     "/livez": {
       "get": {
-        "description": "Liveness probe: verifies the application process is running and responsive.",
+        "description": "Lightweight liveness probe: confirms API process is awake without external I/O.",
         "operationId": "liveness_livez_get",
         "responses": {
           "200": {
@@ -29326,6 +30234,26 @@
           }
         },
         "summary": "Liveness",
+        "tags": [
+          "Infrastructure"
+        ]
+      }
+    },
+    "/readyz": {
+      "get": {
+        "description": "Bounded readiness probe: verifies required database & auth runtime dependencies\nwithin a strict timeout, returning HTTP 503 if not ready.",
+        "operationId": "readiness_readyz_get",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            },
+            "description": "Successful Response"
+          }
+        },
+        "summary": "Readiness",
         "tags": [
           "Infrastructure"
         ]

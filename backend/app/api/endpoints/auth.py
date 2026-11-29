@@ -16,7 +16,7 @@ from collections import defaultdict, deque
 from typing import Optional
 
 from datetime import datetime, timezone, timedelta
-from fastapi import APIRouter, Depends, HTTPException, Query, Request, Response, status
+from fastapi import APIRouter, BackgroundTasks, Depends, HTTPException, Query, Request, Response, status
 from fastapi.security import OAuth2PasswordRequestForm
 from pydantic import BaseModel, EmailStr, Field, field_validator
 
@@ -640,11 +640,29 @@ def login_student(payload: StudentLoginPayload, request: Request, response: Resp
             "tenant_id": str(student.tenant_id), "student_id": str(student.id)}
 
 
+def _safe_queue_email(
+    db: Session,
+    background_tasks: Optional[BackgroundTasks],
+    **enqueue_kwargs,
+) -> None:
+    """Safely enqueues templated email and schedules background dispatch without interrupting core auth."""
+    try:
+        from app.services.email_service import enqueue_templated_email, schedule_background_dispatch
+        item = enqueue_templated_email(db, **enqueue_kwargs)
+        if item and not enqueue_kwargs.get("commit", False):
+            db.commit()
+        if item and background_tasks is not None:
+            schedule_background_dispatch(background_tasks, db, item)
+    except Exception as exc:
+        logger.warning("Optional auth email skipped template=%s reason=%s", enqueue_kwargs.get("template_key"), type(exc).__name__)
+
+
 @router.post("/student/{student_id}/reset-password", status_code=status.HTTP_200_OK)
 @router.post("/student/{student_id}/invite", status_code=status.HTTP_200_OK)
 def reset_student_password(
     student_id: uuid.UUID,
     response: Response,
+    background_tasks: BackgroundTasks,
     db: Session = Depends(get_db),
     tenant_id: str = Depends(get_current_tenant_id),
     claims: dict = Depends(require_roles(["admin"])),
@@ -664,6 +682,41 @@ def reset_student_password(
         student_id=student.id,
         created_by_user_id=claims.get("user_id")
     )
+
+    # Dispatch student portal invitation if a real deliverable email exists on linked guardian or user
+    target_email = getattr(user, "email", None)
+    try:
+        from app.models.guardian import Guardian, GuardianStudentLink
+        from app.services.email_providers import is_synthetic_internal_email
+        if is_synthetic_internal_email(target_email or ""):
+            link = (
+                db.query(GuardianStudentLink)
+                .filter(GuardianStudentLink.student_id == student.id, GuardianStudentLink.tenant_id == tid)
+                .first()
+            )
+            if link:
+                g = db.query(Guardian).filter(Guardian.id == link.guardian_id, Guardian.tenant_id == tid).first()
+                if g and g.email:
+                    target_email = g.email
+    except Exception:
+        pass
+
+    if target_email:
+        _safe_queue_email(
+            db,
+            background_tasks,
+            tenant_id=tid,
+            to_email=target_email,
+            template_key="student_invitation",
+            context={
+                "student_name": f"{student.first_name} {student.last_name}".strip(),
+                "admission_number": student.admission_number,
+                "role": "Student",
+                "activation_url": f"/activate?token={raw_token}",
+            },
+            idempotency_key=f"student_invite:{student.id}:{hashlib.sha256(raw_token.encode()).hexdigest()[:12]}",
+            commit=True,
+        )
 
     logger.info("student_password_reset tenant=%s student=%s by=%s", tid, student.id, claims.get("user_id"))
     _no_store(response)
@@ -696,7 +749,8 @@ def activate_account(
 # ----------------------------------------------------------------------------------------
 @router.post("/register-school", status_code=status.HTTP_201_CREATED)
 def register_new_school_tenant(payload: SchoolRegistrationPayload, request: Request,
-                               response: Response, db: Session = Depends(get_db)):
+                               response: Response, background_tasks: BackgroundTasks,
+                               db: Session = Depends(get_db)):
     reg_key = f"register:ip:{_client_ip(request)}"
     wait = _limiter.blocked(reg_key, 5, 3600)                 # 5 registrations / hour / IP
     if wait:
@@ -831,6 +885,21 @@ def register_new_school_tenant(payload: SchoolRegistrationPayload, request: Requ
     token = create_access_token(data={"sub": str(admin_user.id), "tenant_id": new_tenant_id, "role": "admin", "email": admin_user.email})
     refresh_token = create_refresh_token(data={"sub": str(admin_user.id), "tenant_id": new_tenant_id, "role": "admin", "email": admin_user.email})
     _record_refresh_session(db, refresh_token, str(admin_user.id), new_tenant_id, "admin")
+    _safe_queue_email(
+        db,
+        background_tasks,
+        tenant_id=new_tenant_id,
+        to_email=email,
+        template_key="school_registration_confirmation",
+        context={
+            "school_name": school_name,
+            "admin_name": f"{admin_user.first_name} {admin_user.last_name}".strip(),
+            "school_code": school_code,
+            "dashboard_url": "/dashboard",
+        },
+        idempotency_key=f"school_reg:{new_tenant_id}",
+        commit=True,
+    )
     _no_store(response)
     
     return {"message": "Institution registered successfully", "access_token": token,
@@ -1119,6 +1188,7 @@ def check_activation_status(
 def invite_guardian_account(
     guardian_id: uuid.UUID,
     response: Response,
+    background_tasks: BackgroundTasks,
     db: Session = Depends(get_db),
     tenant_id: str = Depends(get_current_tenant_id),
     claims: dict = Depends(require_roles(["admin"])),
@@ -1131,6 +1201,21 @@ def invite_guardian_account(
         guardian_id=guardian_id,
         created_by_user_id=claims.get("user_id"),
     )
+    if getattr(user, "email", None):
+        _safe_queue_email(
+            db,
+            background_tasks,
+            tenant_id=tid,
+            to_email=user.email,
+            template_key="account_invitation",
+            context={
+                "recipient_name": f"{user.first_name} {user.last_name}".strip() or "Guardian",
+                "role": "Guardian",
+                "activation_url": f"/activate?token={raw_token}",
+            },
+            idempotency_key=f"guardian_invite:{guardian_id}:{hashlib.sha256(raw_token.encode()).hexdigest()[:12]}",
+            commit=True,
+        )
     _no_store(response)
     return {
         "guardian_id": str(guardian_id),
@@ -1146,6 +1231,7 @@ def invite_guardian_account(
 def invite_teacher_account(
     teacher_id: uuid.UUID,
     response: Response,
+    background_tasks: BackgroundTasks,
     db: Session = Depends(get_db),
     tenant_id: str = Depends(get_current_tenant_id),
     claims: dict = Depends(require_roles(["admin", "superadmin"])),
@@ -1158,6 +1244,21 @@ def invite_teacher_account(
         teacher_id=teacher_id,
         created_by_user_id=claims.get("user_id"),
     )
+    if getattr(user, "email", None):
+        _safe_queue_email(
+            db,
+            background_tasks,
+            tenant_id=tid,
+            to_email=user.email,
+            template_key="teacher_invitation",
+            context={
+                "recipient_name": f"{user.first_name} {user.last_name}".strip() or "Teacher",
+                "role": "Teacher",
+                "activation_url": f"/activate?token={raw_token}",
+            },
+            idempotency_key=f"teacher_invite:{teacher_id}:{hashlib.sha256(raw_token.encode()).hexdigest()[:12]}",
+            commit=True,
+        )
     _no_store(response)
     return {
         "teacher_id": str(teacher_id),
@@ -1242,6 +1343,7 @@ def revoke_invitation(
 @router.post("/accounts/{target_user_id}/suspend", status_code=status.HTTP_200_OK)
 def suspend_user_account(
     target_user_id: uuid.UUID,
+    background_tasks: BackgroundTasks,
     db: Session = Depends(get_db),
     tenant_id: str = Depends(get_current_tenant_id),
     claims: dict = Depends(require_roles(["admin"])),
@@ -1269,6 +1371,20 @@ def suspend_user_account(
         risk_level="High",
     ))
     db.commit()
+    if getattr(user, "email", None):
+        _safe_queue_email(
+            db,
+            background_tasks,
+            tenant_id=tid,
+            to_email=user.email,
+            template_key="security_alert",
+            context={
+                "event_title": "Account Access Suspended",
+                "event_detail": "Your EducationOS portal access was suspended by an institution administrator and active sessions were terminated.",
+            },
+            idempotency_key=f"security_suspend:{user.id}:{int(datetime.now(timezone.utc).timestamp() // 60)}",
+            commit=True,
+        )
     return {"status": "suspended", "user_id": str(user.id), "revoked_sessions": revoked_count}
 
 
@@ -1814,15 +1930,25 @@ class EmailVerifyRequest(BaseModel):
 @router.post("/forgot-password", status_code=status.HTTP_200_OK)
 def request_password_reset(
     payload: ForgotPasswordRequest,
+    request: Request,
     response: Response,
+    background_tasks: BackgroundTasks,
     db: Session = Depends(get_db),
 ):
     """
     Public Endpoint: Initiates password reset for any registered email.
     Generates a cryptographically random single-use token and records dispatch in outbox.
+    If SUPABASE_AUTH_MANAGED_EMAILS=true, skips FastAPI email dispatch so Supabase owns it.
     Returns constant response to prevent account enumeration.
     """
+    from app.services.rate_limiter import RateLimiterService
+
     clean_email = payload.email.strip().lower()
+    RateLimiterService.check_key_rate_limit(
+        f"forgot_pw:{_client_ip(request)}:{hashlib.sha256(clean_email.encode()).hexdigest()[:12]}",
+        max_requests=5,
+        window_seconds=300,
+    )
     query = db.query(User).filter(User.email.ilike(clean_email))
     if payload.tenant_id:
         try:
@@ -1833,8 +1959,9 @@ def request_password_reset(
 
     user = query.first()
     raw_token = None
+    outbox_item = None
 
-    if user and user.is_active:
+    if user and user.is_active and not settings.supabase_owns_auth_emails:
         tid_str = str(user.tenant_id)
         raw_token = secrets.token_urlsafe(32)
         token_hash = hashlib.sha256(raw_token.encode("utf-8")).hexdigest()
@@ -1848,26 +1975,45 @@ def request_password_reset(
         )
         db.add(reset_record)
 
-        # Queue password reset email in NotificationOutbox
-        outbox_msg = NotificationOutbox(
-            tenant_id=tid_str,
-            channel="EMAIL",
-            recipient=clean_email,
-            subject="EducationOS Password Reset Instructions",
-            body=f"Hello, a password reset was requested for your account. Use the following link to reset your password within 15 minutes: /reset-password?token={raw_token}",
-            status="PENDING",
-        )
-        db.add(outbox_msg)
+        try:
+            from app.services.email_service import enqueue_templated_email
+            outbox_item = enqueue_templated_email(
+                db,
+                tenant_id=tid_str,
+                to_email=clean_email,
+                template_key="password_recovery",
+                context={
+                    "reset_url": f"/reset-password?token={raw_token}",
+                    "expires_minutes": 15,
+                },
+                idempotency_key=f"pw_reset:{token_hash[:16]}",
+                skip_synthetic=False,
+                commit=False,
+            )
+        except Exception as exc:
+            logger.warning("Templated password recovery enqueue fallback: %s", type(exc).__name__)
+            outbox_item = NotificationOutbox(
+                tenant_id=tid_str,
+                channel="EMAIL",
+                recipient=clean_email,
+                subject="EducationOS Password Reset Instructions",
+                body=f"Hello, a password reset was requested for your account. Use the following link to reset your password within 15 minutes: /reset-password?token={raw_token}",
+                status="PENDING",
+            )
+            db.add(outbox_item)
 
         db.add(AuditLog(
             tenant_id=tid_str,
             actor_id=str(user.id),
             action_type="auth.forgot_password_requested",
             target_entity=f"User {user.id}",
-            event_payload={"email": clean_email},
+            event_payload={"email_hash": hashlib.sha256(clean_email.encode()).hexdigest()[:16]},
             risk_level="Low",
         ))
         db.commit()
+        if outbox_item:
+            from app.services.email_service import schedule_background_dispatch
+            schedule_background_dispatch(background_tasks, db, outbox_item)
 
     _no_store(response)
     res_payload = {
@@ -1885,6 +2031,7 @@ def request_password_reset(
 def complete_password_reset(
     payload: ResetPasswordRequest,
     response: Response,
+    background_tasks: BackgroundTasks,
     db: Session = Depends(get_db),
 ):
     """
@@ -1937,6 +2084,21 @@ def complete_password_reset(
     ))
     db.commit()
 
+    if getattr(user, "email", None):
+        _safe_queue_email(
+            db,
+            background_tasks,
+            tenant_id=tid_str,
+            to_email=user.email,
+            template_key="security_alert",
+            context={
+                "event_title": "Password Updated",
+                "event_detail": "Your EducationOS password was reset successfully and all prior login sessions were revoked.",
+            },
+            idempotency_key=f"pw_reset_alert:{token_hash[:16]}",
+            commit=True,
+        )
+
     _no_store(response)
     return {
         "message": "Password updated successfully. All prior active sessions have been terminated. Please sign in.",
@@ -1986,6 +2148,7 @@ def setup_mfa(
 def enable_mfa(
     payload: MFAEnableRequest,
     response: Response,
+    background_tasks: BackgroundTasks,
     db: Session = Depends(get_db),
     claims: dict = Depends(get_current_user_claims),
 ):
@@ -2024,6 +2187,20 @@ def enable_mfa(
         user.mfa_enabled = True
         user.mfa_totp_secret = pending_secret
         db.commit()
+        if getattr(user, "email", None):
+            _safe_queue_email(
+                db,
+                background_tasks,
+                tenant_id=str(user.tenant_id),
+                to_email=user.email,
+                template_key="security_alert",
+                context={
+                    "event_title": "Two-Factor Authentication Enabled",
+                    "event_detail": "TOTP Two-Factor Authentication has been enabled on your EducationOS account.",
+                },
+                idempotency_key=f"mfa_enable:{user.id}:{int(datetime.now(timezone.utc).timestamp() // 60)}",
+                commit=True,
+            )
 
     _no_store(response)
     return {
@@ -2037,6 +2214,7 @@ def enable_mfa(
 def disable_mfa(
     payload: MFAEnableRequest,
     response: Response,
+    background_tasks: BackgroundTasks,
     db: Session = Depends(get_db),
     claims: dict = Depends(get_current_user_claims),
 ):
@@ -2064,6 +2242,20 @@ def disable_mfa(
         user.mfa_enabled = False
         user.mfa_totp_secret = None
         db.commit()
+        if getattr(user, "email", None):
+            _safe_queue_email(
+                db,
+                background_tasks,
+                tenant_id=str(user.tenant_id),
+                to_email=user.email,
+                template_key="security_alert",
+                context={
+                    "event_title": "Two-Factor Authentication Disabled",
+                    "event_detail": "Two-Factor Authentication was disabled on your EducationOS account.",
+                },
+                idempotency_key=f"mfa_disable:{user.id}:{int(datetime.now(timezone.utc).timestamp() // 60)}",
+                commit=True,
+            )
 
     _no_store(response)
     return {"status": "disabled", "message": "Two-Factor Authentication has been disabled."}
@@ -2126,14 +2318,31 @@ def revoke_specific_session(
 
 @router.post("/email-verification/request", status_code=status.HTTP_200_OK)
 def request_email_verification(
+    request: Request,
     response: Response,
+    background_tasks: BackgroundTasks,
     db: Session = Depends(get_db),
     claims: dict = Depends(get_current_user_claims),
 ):
-    """Issues 6-digit numeric OTP and email verification token."""
+    """Issues 6-digit numeric OTP and email verification token (unless Supabase Auth owns verification)."""
+    from app.services.rate_limiter import RateLimiterService
+
     user_id = str(claims.get("user_id") or claims.get("sub"))
-    email = str(claims.get("email") or "")
+    email = str(claims.get("email") or "").strip().lower()
     tid = str(claims.get("tenant_id") or "")
+
+    RateLimiterService.check_key_rate_limit(
+        f"email_verify:{user_id}:{_client_ip(request)}",
+        max_requests=5,
+        window_seconds=300,
+    )
+
+    if settings.supabase_owns_auth_emails:
+        _no_store(response)
+        return {
+            "message": "Email verification is managed by Supabase Auth.",
+            "expires_in_minutes": 15,
+        }
 
     otp = f"{secrets.randbelow(900000) + 100000}"
     raw_token = secrets.token_urlsafe(32)
@@ -2149,16 +2358,39 @@ def request_email_verification(
     )
     db.add(ev)
 
-    outbox_msg = NotificationOutbox(
-        tenant_id=tid,
-        channel="EMAIL",
-        recipient=email,
-        subject="EducationOS Email Verification Code",
-        body=f"Your EducationOS verification code is {otp}. It expires in 15 minutes.",
-        status="PENDING",
-    )
-    db.add(outbox_msg)
+    outbox_item = None
+    try:
+        from app.services.email_service import enqueue_templated_email
+        outbox_item = enqueue_templated_email(
+            db,
+            tenant_id=tid,
+            to_email=email,
+            template_key="email_verification",
+            context={
+                "otp_code": otp,
+                "verify_url": f"/verify-email?token={raw_token}",
+                "expires_minutes": 15,
+            },
+            idempotency_key=f"email_verify:{token_hash[:16]}",
+            skip_synthetic=False,
+            commit=False,
+        )
+    except Exception as exc:
+        logger.warning("Templated email verification fallback: %s", type(exc).__name__)
+        outbox_item = NotificationOutbox(
+            tenant_id=tid,
+            channel="EMAIL",
+            recipient=email,
+            subject="EducationOS Email Verification Code",
+            body=f"Your EducationOS verification code is {otp}. It expires in 15 minutes.",
+            status="PENDING",
+        )
+        db.add(outbox_item)
+
     db.commit()
+    if outbox_item:
+        from app.services.email_service import schedule_background_dispatch
+        schedule_background_dispatch(background_tasks, db, outbox_item)
 
     _no_store(response)
     res = {

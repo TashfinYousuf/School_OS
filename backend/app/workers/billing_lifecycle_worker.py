@@ -129,6 +129,41 @@ class BillingLifecycleWorker:
             notifications_sent.append("TRIAL_EXPIRED")
 
         if notifications_sent:
+            try:
+                from app.models.tenant import Tenant, User
+                from app.services.institution import get_institution_profile
+                from app.services.email_service import enqueue_templated_email
+
+                inst = get_institution_profile(self.db, tid)
+                target_email = (inst.email or "").strip().lower()
+                if not target_email:
+                    t_row = self.db.query(Tenant).filter(Tenant.id == tid).first()
+                    target_email = ((getattr(t_row, "contact_email", None) or "") if t_row else "").strip().lower()
+                if not target_email:
+                    adm = self.db.query(User).filter(User.tenant_id == tid, User.role == "admin", User.is_active == True).first()
+                    target_email = (adm.email if adm else "").strip().lower()
+
+                if target_email:
+                    evt_tag = notifications_sent[0]
+                    cycle_date = now.strftime("%Y-%m-%d")
+                    enqueue_templated_email(
+                        self.db,
+                        tenant_id=tid,
+                        to_email=target_email,
+                        template_key="payment_reminder",
+                        context={
+                            "school_name": inst.name,
+                            "invoice_number": f"SUB-{str(subscription.plan_tier or 'PLAN').upper()}",
+                            "amount": f"{float(subscription.monthly_fee or 0):,.2f}" if subscription.monthly_fee else None,
+                            "currency": "BDT",
+                            "due_info": f"Subscription lifecycle alert ({evt_tag}). Please renew to retain full access.",
+                            "billing_url": "/dashboard/settings",
+                        },
+                        idempotency_key=f"dunning:{tid}:{evt_tag}:{cycle_date}",
+                        commit=False,
+                    )
+            except Exception as exc:
+                self.log.debug("Optional dunning email skipped for tenant=%s: %s", tid, type(exc).__name__)
             self.db.commit()
 
         return {

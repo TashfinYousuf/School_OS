@@ -10,23 +10,9 @@ import {
 } from "lucide-react";
 import { useLanguage } from "@/components/providers";
 import ThemeToggle from "@/components/ThemeToggle";
-import { fetchWithTenant } from "@/lib/api-client";
+import { fetchWithTenant, clearSession, resolveApiUrl, wakeBackendIfIdle } from "@/lib/api-client";
 
 type Tab = "staff" | "student" | "guardian";
-
-const SESSION_KEYS = [
-  "token",
-  "access_token",
-  "refresh_token",
-  "user_role",
-  "user_name",
-  "tenant_id",
-  "student_id",
-  "active_workspace_id",
-  "school_name",
-  "institution_name",
-  "school_code"
-];
 
 const ALLOWED_ROLES: Record<Tab, string[]> = {
   staff: ["admin", "teacher", "superadmin"],
@@ -72,39 +58,99 @@ function getSafeReturnUrl(param: string | null, defaultRoute: string): string {
   return defaultRoute;
 }
 
-async function postAuth(path: string, body: Record<string, unknown>): Promise<any> {
-  let res: Response;
-  try {
-    res = await fetchWithTenant(`/api/v1/auth/${path}`, {
+async function postAuth(
+  path: string,
+  body: Record<string, unknown>,
+  onStatus?: (msg: string | null) => void
+): Promise<any> {
+  const sendLoginPost = () =>
+    fetchWithTenant(`/api/v1/auth/${path}`, {
       method: "POST",
       body: JSON.stringify(body),
+      timeoutMs: 25000,
     });
-  } catch (initialErr: unknown) {
-    // If the server was hibernating on free-tier cold start, retry once after a short delay
-    console.warn("Initial authentication connection attempt failed, retrying...", initialErr);
+
+  let res: Response | null = null;
+  let caughtErr: unknown = null;
+
+  try {
+    res = await sendLoginPost();
+  } catch (err: unknown) {
+    caughtErr = err;
+  }
+
+  // Never blindly retry POST on normal auth/client/500 errors.
+  // Only wake via idempotent GET /readyz when a network drop, timeout, or proxy 502/503/504 occurs.
+  const isProxyWakeStatus = res !== null && (res.status === 502 || res.status === 503 || res.status === 504);
+  if (caughtErr !== null || isProxyWakeStatus) {
+    if (typeof navigator !== "undefined" && navigator.onLine === false) {
+      throw new Error("No internet connection detected. Please check your network and try again.");
+    }
+
+    onStatus?.("Connecting to authentication server (waking from idle if needed)...");
+    const wake = await wakeBackendIfIdle({
+      maxWaitMs: 45000,
+      probeTimeoutMs: 12000,
+      onAttempt: (n) => {
+        if (n > 1) onStatus?.(`Server is starting from idle (check ${n})...`);
+      },
+    });
+    onStatus?.(null);
+
+    if (!wake.ready) {
+      if (wake.reason === "cors") {
+        throw new Error(
+          "Cross-origin (CORS) connection blocked between this domain and the backend API. Please contact support."
+        );
+      }
+      if (wake.reason === "not_ready") {
+        throw new Error(
+          "Backend server responded, but database/authentication dependencies are unavailable (HTTP 503). Please try again shortly."
+        );
+      }
+      if (wake.reason === "timeout" || (caughtErr instanceof Error && caughtErr.name === "AbortError")) {
+        throw new Error(
+          "Authentication request timed out while the server was starting from idle. Wait 15 seconds and try again."
+        );
+      }
+      throw new Error(
+        "Authentication server is currently unavailable or starting up. Please wait a moment and try again."
+      );
+    }
+
+    // Server confirmed ready via GET /readyz -> execute the single clean login POST
     try {
-      await new Promise((r) => setTimeout(r, 2500));
-      res = await fetchWithTenant(`/api/v1/auth/${path}`, {
-        method: "POST",
-        body: JSON.stringify(body),
-      });
-    } catch {
-      throw new Error("Cannot reach the server. If the server is starting from idle, please wait a moment and try again.");
+      res = await sendLoginPost();
+    } catch (retryErr: unknown) {
+      if (retryErr instanceof Error && retryErr.name === "AbortError") {
+        throw new Error("Login request timed out waiting for server response. Please try again.");
+      }
+      throw new Error("Unable to complete login request after server wake-up. Please try again.");
     }
   }
-  let data: any = null;
-  try { data = await res.json(); } catch { /* non-JSON error page */ }
 
-  if (res.status === 429) {
-    const wait = parseInt(res.headers.get("Retry-After") || "", 10);
+  let data: any = null;
+  try { data = await res!.json(); } catch { /* non-JSON error page */ }
+
+  if (res!.status === 429) {
+    const wait = parseInt(res!.headers.get("Retry-After") || "", 10);
     throw new Error(wait ? `Too many attempts. Try again in ${Math.ceil(wait / 60)} min.` : "Too many attempts. Please wait a few minutes.");
   }
-  if (!res.ok) throw new Error(formatApiError(data) || `Request failed (${res.status})`);
+  if (res!.status === 401) {
+    throw new Error(formatApiError(data) || "Invalid credentials. Please check your email/ID and password.");
+  }
+  if (res!.status >= 500) {
+    throw new Error(
+      formatApiError(data) ||
+      `Backend server error (HTTP ${res!.status}). The authentication service encountered an issue.`
+    );
+  }
+  if (!res!.ok) throw new Error(formatApiError(data) || `Request failed (${res!.status})`);
   return data;
 }
 
 function persistSession(data: any, role: string) {
-  SESSION_KEYS.forEach((k) => localStorage.removeItem(k));
+  clearSession();
   localStorage.setItem("token", data.access_token);
   localStorage.setItem("access_token", data.access_token);
   if (data.refresh_token) {
@@ -157,6 +203,7 @@ function UnifiedAuthForm() {
     tabParam === "student" ? "student" : tabParam === "guardian" ? "guardian" : "staff"
   );
   const [loading, setLoading] = useState(false);
+  const [statusMsg, setStatusMsg] = useState<string | null>(null);
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
   const initialSchoolCode = searchParams.get("school_code") || searchParams.get("code") || "";
   const [schoolCode, setSchoolCode] = useState(initialSchoolCode);
@@ -186,6 +233,13 @@ function UnifiedAuthForm() {
     }
   }, [router, returnTo]);
 
+  // Pre-warm backend on login page mount via idempotent GET /livez
+  useEffect(() => {
+    const controller = new AbortController();
+    fetch(resolveApiUrl("/livez"), { method: "GET", cache: "no-store", signal: controller.signal }).catch(() => {});
+    return () => controller.abort();
+  }, []);
+
   // School code is only populated if provided via explicit invitation URL search params
   useEffect(() => {
     if (initialSchoolCode) {
@@ -198,6 +252,7 @@ function UnifiedAuthForm() {
   function switchTab(tab: Tab) {
     setActiveTab(tab);
     setErrorMsg(null);
+    setStatusMsg(null);
     setStaffPassword("");
     setStudentPassword("");
     setGuardianPassword("");
@@ -207,8 +262,9 @@ function UnifiedAuthForm() {
     if (loading) return;
     setLoading(true);
     setErrorMsg(null);
+    setStatusMsg(null);
     try {
-      const data = await postAuth(path, body);
+      const data = await postAuth(path, body, setStatusMsg);
       const role = String(data?.role ?? "").toLowerCase();
       if (!data?.access_token || !ALLOWED_ROLES[tab].includes(role)) {
         throw new Error(role ? `This account (${role}) cannot sign in on this tab.` : "Unexpected response from the server.");
@@ -227,6 +283,7 @@ function UnifiedAuthForm() {
     } catch (err) {
       setErrorMsg(err instanceof Error ? err.message : "Something went wrong. Please try again.");
     } finally {
+      setStatusMsg(null);
       setLoading(false);
     }
   }
@@ -291,6 +348,14 @@ function UnifiedAuthForm() {
             </button>
           ))}
         </div>
+
+        {/* Status / Cold-Start Callout */}
+        {statusMsg && (
+          <div className="p-3 bg-blue-500/10 border border-blue-500/20 rounded-xl flex items-center gap-2 text-xs text-blue-600 dark:text-blue-400">
+            <Loader2 size={16} className="shrink-0 animate-spin" />
+            <span>{statusMsg}</span>
+          </div>
+        )}
 
         {/* Error Callout */}
         {errorMsg && (

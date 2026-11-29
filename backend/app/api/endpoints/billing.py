@@ -8,7 +8,7 @@ from decimal import Decimal, InvalidOperation
 from typing import Literal, Optional
 from urllib.parse import urlencode
 
-from fastapi import APIRouter, Depends, Header, HTTPException, Request, status
+from fastapi import APIRouter, BackgroundTasks, Depends, Header, HTTPException, Request, status
 from pydantic import BaseModel, Field, field_validator
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
@@ -552,8 +552,67 @@ async def _raw_body(request: Request) -> bytes:
     return await request.body()
 
 
+def _safe_dispatch_subscription_confirmation(
+    db: Session,
+    background_tasks: Optional[BackgroundTasks],
+    *,
+    tenant_id: str,
+    invoice: BillingInvoice,
+    payment: SubscriptionPayment,
+    plan_display_name: str,
+    valid_until: datetime.datetime,
+) -> None:
+    """Queues idempotent subscription confirmation & PDF invoice email after payment commit."""
+    if (payment.status or "").upper() != "PAID" or (invoice.status or "").upper() != "PAID":
+        return
+    try:
+        from app.models.tenant import Tenant, User
+        from app.services.institution import get_institution_profile
+        from app.services.email_service import enqueue_templated_email, schedule_background_dispatch
+
+        inst = get_institution_profile(db, tenant_id)
+        target_email = (inst.email or "").strip().lower()
+        if not target_email:
+            t_row = db.query(Tenant).filter(Tenant.id == tenant_id).first()
+            target_email = ((getattr(t_row, "contact_email", None) or "") if t_row else "").strip().lower()
+        if not target_email:
+            admin_user = db.query(User).filter(User.tenant_id == tenant_id, User.role == "admin", User.is_active == True).first()
+            target_email = (admin_user.email if admin_user else "").strip().lower()
+        if not target_email:
+            return
+
+        trx_ref = payment.transaction_id or payment.payment_reference
+        item = enqueue_templated_email(
+            db,
+            tenant_id=str(tenant_id),
+            to_email=target_email,
+            template_key="subscription_confirmation",
+            context={
+                "school_name": inst.name,
+                "plan_name": plan_display_name,
+                "billing_cycle": payment.billing_cycle,
+                "valid_until": valid_until.strftime("%d %b %Y"),
+                "invoice_number": invoice.invoice_number,
+                "transaction_reference": trx_ref,
+                "amount": f"{float(invoice.amount):,.2f}",
+                "currency": invoice.currency or "BDT",
+            },
+            idempotency_key=f"saas_sub_paid:{invoice.invoice_number}",
+            attachment_spec={
+                "kind": "saas_billing_invoice",
+                "invoice_id": str(invoice.id),
+                "payment_reference": payment.payment_reference,
+            },
+            commit=True,
+        )
+        schedule_background_dispatch(background_tasks, db, item)
+    except Exception as exc:
+        logger.warning("Subscription confirmation email skipped invoice=%s reason=%s", invoice.invoice_number, type(exc).__name__)
+
+
 @router.post("/webhook/payment-callback")
 def handle_payment_gateway_webhook(
+    background_tasks: BackgroundTasks,
     body: bytes = Depends(_raw_body),
     x_signature: Optional[str] = Header(None, alias="X-Signature"),
     db: Session = Depends(get_global_db),
@@ -703,6 +762,16 @@ def handle_payment_gateway_webhook(
         db.rollback()
         raise HTTPException(status_code=409, detail="Conflicting transaction record.")
 
+    _safe_dispatch_subscription_confirmation(
+        db,
+        background_tasks,
+        tenant_id=str(intent.tenant_id),
+        invoice=invoice,
+        payment=intent,
+        plan_display_name=plan_display_name,
+        valid_until=valid_until,
+    )
+
     return {
         "status": "SUBSCRIPTION_ACTIVATED",
         "payment_reference": ref,
@@ -781,6 +850,7 @@ def list_admin_subscription_payments(
 @router.post("/admin/reconcile-payment")
 def reconcile_manual_payment(
     payload: AdminReconcilePaymentPayload,
+    background_tasks: BackgroundTasks,
     db: Session = Depends(get_global_db),
     claims: dict = Depends(require_roles(["superadmin"])),
 ):
@@ -907,6 +977,16 @@ def reconcile_manual_payment(
         db.rollback()
         raise HTTPException(status_code=409, detail="Conflicting transaction record.")
 
+    _safe_dispatch_subscription_confirmation(
+        db,
+        background_tasks,
+        tenant_id=str(intent.tenant_id),
+        invoice=invoice,
+        payment=intent,
+        plan_display_name=PRICING_PLANS.get(intent.plan_key, {}).get("name", intent.plan_key),
+        valid_until=valid_until,
+    )
+
     return {
         "status": "SUBSCRIPTION_ACTIVATED",
         "payment_reference": intent.payment_reference,
@@ -963,6 +1043,7 @@ def reject_manual_payment(
 @router.post("/admin/reverse-payment")
 def reverse_subscription_payment(
     payload: AdminReversePaymentPayload,
+    background_tasks: BackgroundTasks,
     db: Session = Depends(get_global_db),
     claims: dict = Depends(require_roles(["superadmin"])),
 ):
@@ -1011,6 +1092,36 @@ def reverse_subscription_payment(
         reason=payload.reason.strip(),
     ))
     db.commit()
+    try:
+        from app.models.tenant import User
+        from app.services.institution import get_institution_profile
+        from app.services.email_service import enqueue_templated_email, schedule_background_dispatch
+
+        inst = get_institution_profile(db, str(intent.tenant_id))
+        target_email = (inst.email or "").strip().lower()
+        if not target_email:
+            adm = db.query(User).filter(User.tenant_id == intent.tenant_id, User.role == "admin", User.is_active == True).first()
+            target_email = (adm.email if adm else "").strip().lower()
+        if target_email:
+            item = enqueue_templated_email(
+                db,
+                tenant_id=str(intent.tenant_id),
+                to_email=target_email,
+                template_key="payment_reminder",
+                context={
+                    "school_name": inst.name,
+                    "invoice_number": intent.payment_reference,
+                    "amount": f"{float(intent.amount):,.2f}",
+                    "currency": "BDT",
+                    "due_info": f"Subscription payment {intent.payment_reference} was reversed/canceled ({payload.reason.strip()[:120]}). A 3-day grace window is active.",
+                    "billing_url": "/dashboard/settings",
+                },
+                idempotency_key=f"saas_rev:{intent.payment_reference}",
+                commit=True,
+            )
+            schedule_background_dispatch(background_tasks, db, item)
+    except Exception as exc:
+        logger.warning("Optional reversal notice skipped ref=%s reason=%s", intent.payment_reference, type(exc).__name__)
     return {
         "status": "PAYMENT_REVERSED",
         "payment_reference": intent.payment_reference,

@@ -55,6 +55,7 @@ from app.api.endpoints import analytics
 from app.api.endpoints import teacher_diary
 from app.api.endpoints import learning_studio
 from app.api.endpoints import billing
+from app.api.endpoints import email as email_endpoints
 
 from app.api.endpoints.dashboard import router as dashboard_router
 from app.api.endpoints.question_papers import router as qp_router
@@ -176,15 +177,18 @@ cors_origins = getattr(settings, "CORS_ORIGINS", [
     "https://schoolos.app",
     "https://www.schoolos.app",
     "https://school-os.vercel.app",
+    "https://educationosbd.com",
+    "https://www.educationosbd.com",
     "https://educationos.vercel.app",
     "https://educationosai.vercel.app",
 ])
 cors_origin_regex = getattr(
     settings,
     "CORS_ORIGIN_REGEX",
-    r"^https://([a-zA-Z0-9_-]+\.)?(vercel\.app|schoolos\.app)$",
+    r"^https://([a-zA-Z0-9_-]+\.)?(vercel\.app|schoolos\.app|educationosbd\.com)$",
 )
 
+app.add_middleware(RequestContextMiddleware)
 app.add_middleware(
     CORSMiddleware,
     allow_origins=cors_origins,
@@ -194,7 +198,6 @@ app.add_middleware(
     allow_headers=["*"],
     expose_headers=["Retry-After", "X-Request-ID", "X-Correlation-ID", "X-Process-Time"]
 )
-app.add_middleware(RequestContextMiddleware)
 
 # --- INCLUDE ROUTERS ---
 app.include_router(auth.router, prefix=f"{settings.API_V1_STR}/auth", tags=["Authentication"])
@@ -225,6 +228,8 @@ app.include_router(academy_router, prefix=f"{settings.API_V1_STR}/academy", tags
 app.include_router(campus_router, prefix=f"{settings.API_V1_STR}/campus", tags=["Multiple Campus Branch"])
 app.include_router(notifications_router, prefix=f"{settings.API_V1_STR}/notifications", tags=["Notification Engine & PWA WebPush"])
 app.include_router(billing.router, prefix=f"{settings.API_V1_STR}/billing", tags=["SaaS Subscription & Billing"])
+app.include_router(email_endpoints.router, prefix=f"{settings.API_V1_STR}/email", tags=["Production Email & Compliance"])
+app.include_router(email_endpoints.webhook_router, prefix=f"{settings.API_V1_STR}/webhooks", tags=["Provider Webhooks"])
 app.include_router(workspaces.router, prefix=f"{settings.API_V1_STR}/workspaces", tags=["Workspaces & School vs Academy Switcher"])
 
 
@@ -238,10 +243,56 @@ def root():
 
 @app.get("/livez", status_code=status.HTTP_200_OK, tags=["Infrastructure"])
 def liveness():
-    """Liveness probe: verifies the application process is running and responsive."""
+    """Lightweight liveness probe: confirms API process is awake without external I/O."""
     return {
         "status": "alive",
         "service": settings.PROJECT_NAME,
+    }
+
+
+@app.get("/readyz", tags=["Infrastructure"])
+def readiness(response: Response):
+    """
+    Bounded readiness probe: verifies required database & auth runtime dependencies
+    within a strict timeout, returning HTTP 503 if not ready.
+    """
+    db_ok = False
+    db_error = None
+    start = time.time()
+    try:
+        with engine.connect() as conn:
+            if conn.engine.dialect.name == "postgresql":
+                conn.execute(text("SET LOCAL statement_timeout = 2000"))
+            conn.execute(text("SELECT 1"))
+            db_ok = True
+    except Exception as e:
+        logger = logging.getLogger("educationos.health")
+        db_error = str(e).splitlines()[0][:120]
+        logger.warning("Readiness DB probe failed: %s", db_error)
+
+    auth_config_ok = bool(getattr(settings, "SECRET_KEY", None))
+    ready = db_ok and auth_config_ok
+    latency_ms = round((time.time() - start) * 1000, 2)
+
+    if not ready:
+        response.status_code = status.HTTP_503_SERVICE_UNAVAILABLE
+        return {
+            "status": "not_ready",
+            "latency_ms": latency_ms,
+            "checks": {
+                "database": "unhealthy" if not db_ok else "healthy",
+                "auth_config": "ok" if auth_config_ok else "missing",
+            },
+        }
+
+    return {
+        "status": "ready",
+        "latency_ms": latency_ms,
+        "checks": {
+            "database": "healthy",
+            "auth_config": "ok",
+            "supabase_auth_emails": settings.supabase_owns_auth_emails,
+        },
     }
 
 

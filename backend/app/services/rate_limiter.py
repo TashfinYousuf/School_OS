@@ -11,22 +11,29 @@ _REQUEST_TIMESTAMPS = defaultdict(list)
 
 class RateLimiterService:
     @staticmethod
-    def check_user_rate_limit(user_id: str, max_requests: int = 15, window_seconds: int = 60):
-        """Prevents single user script spamming."""
+    def check_key_rate_limit(key: str, max_requests: int = 15, window_seconds: int = 60):
+        """Generic sliding-window rate limiter keyed by endpoint + identifier/IP."""
         now = time.time()
-        key = f"usr:{user_id}"
         timestamps = _REQUEST_TIMESTAMPS[key]
-        
-        # Prune expired timestamps
         valid_timestamps = [t for t in timestamps if now - t < window_seconds]
         _REQUEST_TIMESTAMPS[key] = valid_timestamps
-        
+
         if len(valid_timestamps) >= max_requests:
             raise HTTPException(
                 status_code=status.HTTP_429_TOO_MANY_REQUESTS,
-                detail=f"Rate limit exceeded: You can only perform {max_requests} actions per minute. Please pause."
+                detail=f"Rate limit exceeded: Maximum {max_requests} requests per {window_seconds}s allowed. Please try again later.",
+                headers={"Retry-After": str(window_seconds)},
             )
         _REQUEST_TIMESTAMPS[key].append(now)
+
+    @staticmethod
+    def check_user_rate_limit(user_id: str, max_requests: int = 15, window_seconds: int = 60):
+        """Prevents single user script spamming."""
+        RateLimiterService.check_key_rate_limit(
+            key=f"usr:{user_id}",
+            max_requests=max_requests,
+            window_seconds=window_seconds,
+        )
 
     @staticmethod
     def verify_ai_firewall(db: Session, tenant_id: str, estimated_tokens: int = 2000):

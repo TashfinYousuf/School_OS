@@ -3,7 +3,7 @@ import datetime
 import logging
 from decimal import Decimal
 from typing import List, Optional, Any, Dict
-from fastapi import APIRouter, Depends, HTTPException, Query, Header, Request, status
+from fastapi import APIRouter, BackgroundTasks, Depends, HTTPException, Query, Header, Request, status
 from sqlalchemy.orm import Session
 from sqlalchemy import func, or_
 from pydantic import BaseModel, Field, model_validator
@@ -769,9 +769,77 @@ def get_portal_fee_summary(
 # ----------------------------------------------------------------------------------------
 # 3. Fee Collection Endpoint (BLK-P0-08 Hardened)
 # ----------------------------------------------------------------------------------------
+def _resolve_guardian_email(db: Session, tenant_id: str, student_id: Any) -> Optional[str]:
+    try:
+        link = (
+            db.query(GuardianStudentLink)
+            .filter(
+                GuardianStudentLink.student_id == student_id,
+                GuardianStudentLink.tenant_id == str(tenant_id),
+            )
+            .first()
+        )
+        if not link:
+            return None
+        g = (
+            db.query(Guardian)
+            .filter(Guardian.id == link.guardian_id, Guardian.tenant_id == str(tenant_id))
+            .first()
+        )
+        if g and g.email:
+            return g.email.strip().lower()
+    except Exception:
+        return None
+    return None
+
+
+def _safe_dispatch_fee_receipt_email(
+    db: Session,
+    background_tasks: Optional[BackgroundTasks],
+    tenant_id: str,
+    payment: FeePayment,
+    invoice: Optional[Invoice] = None,
+) -> None:
+    if (payment.payment_status or "").upper() != "COMPLETED" or getattr(payment, "is_reversed", False):
+        return
+    try:
+        from app.services.email_service import enqueue_templated_email, schedule_background_dispatch
+        target_email = _resolve_guardian_email(db, tenant_id, payment.student_id)
+        if not target_email:
+            return
+        inst = get_institution_profile(db, str(tenant_id))
+        inv_no = invoice.invoice_number if invoice else payment.receipt_number
+        trx_ref = payment.provider_transaction_id or payment.bank_reference or payment.receipt_number
+        item = enqueue_templated_email(
+            db,
+            tenant_id=str(tenant_id),
+            to_email=target_email,
+            template_key="payment_receipt",
+            context={
+                "school_name": inst.name,
+                "invoice_number": inv_no,
+                "transaction_reference": trx_ref,
+                "amount": f"{float(payment.amount):,.2f}",
+                "currency": payment.currency or "BDT",
+                "payment_method": payment.payment_method,
+                "paid_at": (payment.reconciled_at or payment.created_at).strftime("%d %b %Y"),
+            },
+            idempotency_key=f"fee_paid:{payment.id}",
+            attachment_spec={
+                "kind": "student_fee_receipt",
+                "payment_id": str(payment.id),
+            },
+            commit=True,
+        )
+        schedule_background_dispatch(background_tasks, db, item)
+    except Exception as exc:
+        logger.warning("Optional fee receipt email skipped payment=%s reason=%s", payment.id, type(exc).__name__)
+
+
 @router.post("/collect", status_code=status.HTTP_201_CREATED)
 async def collect_student_fee(
     payload: CollectFeePayload,
+    background_tasks: BackgroundTasks,
     db: Session = Depends(get_db),
     tenant_id: str = Depends(get_current_tenant_id),
     claims: dict = Depends(require_permissions([Permission.FINANCE_PAYMENTS_RECORD])),
@@ -912,6 +980,9 @@ async def collect_student_fee(
     db.commit()
     db.refresh(new_payment)
 
+    if resolved_status == "COMPLETED":
+        _safe_dispatch_fee_receipt_email(db, background_tasks, str(tenant_id), new_payment, linked_invoice)
+
     school = db.query(SchoolProfile).filter(SchoolProfile.tenant_id == str(tenant_id)).first()
 
     return {
@@ -931,6 +1002,7 @@ async def collect_student_fee(
 async def payment_webhook_callback(
     provider_name: str,
     request: Request,
+    background_tasks: BackgroundTasks,
     db: Session = Depends(get_db),
     tenant_id: str = Depends(get_current_tenant_id),
     x_signature: Optional[str] = Header(None, alias="X-Signature"),
@@ -1011,6 +1083,7 @@ async def payment_webhook_callback(
                     invoice.status = InvoiceStatus.PARTIALLY_PAID.value
 
         db.commit()
+        _safe_dispatch_fee_receipt_email(db, background_tasks, str(tenant_id), payment)
         return {
             "status": "ACKNOWLEDGED",
             "receipt_number": payment.receipt_number,
@@ -1020,6 +1093,30 @@ async def payment_webhook_callback(
     elif provider_status in ("FAILED", "CANCELLED"):
         payment.payment_status = "FAILED"
         db.commit()
+        try:
+            from app.services.email_service import enqueue_templated_email, schedule_background_dispatch
+            target_email = _resolve_guardian_email(db, str(tenant_id), payment.student_id)
+            if target_email:
+                inst = get_institution_profile(db, str(tenant_id))
+                item = enqueue_templated_email(
+                    db,
+                    tenant_id=str(tenant_id),
+                    to_email=target_email,
+                    template_key="payment_reminder",
+                    context={
+                        "school_name": inst.name,
+                        "invoice_number": payment.receipt_number,
+                        "amount": f"{float(payment.amount):,.2f}",
+                        "currency": payment.currency or "BDT",
+                        "due_info": f"Payment attempt via {payment.payment_method} reported status {provider_status}. Please retry settlement.",
+                        "billing_url": "/dashboard/finance",
+                    },
+                    idempotency_key=f"fee_failed:{payment.id}:{provider_status}",
+                    commit=True,
+                )
+                schedule_background_dispatch(background_tasks, db, item)
+        except Exception as exc:
+            logger.warning("Optional failed fee email skipped payment=%s reason=%s", payment.id, type(exc).__name__)
         return {
             "status": "ACKNOWLEDGED",
             "receipt_number": payment.receipt_number,
@@ -1035,6 +1132,7 @@ async def payment_webhook_callback(
 @router.post("/invoices", response_model=InvoiceResponse, status_code=status.HTTP_201_CREATED)
 def create_invoice(
     payload: InvoiceCreate,
+    background_tasks: BackgroundTasks,
     db: Session = Depends(get_db),
     tenant_id: str = Depends(get_current_tenant_id),
     claims: dict = Depends(require_permissions([Permission.FINANCE_INVOICES_CREATE]))
@@ -1095,6 +1193,32 @@ def create_invoice(
 
     db.commit()
     db.refresh(invoice)
+
+    try:
+        from app.services.email_service import enqueue_templated_email, schedule_background_dispatch
+        target_email = _resolve_guardian_email(db, str(tenant_id), student.id)
+        if target_email:
+            inst = get_institution_profile(db, str(tenant_id))
+            net_amt = max(Decimal("0.00"), total_amount - discount)
+            item = enqueue_templated_email(
+                db,
+                tenant_id=str(tenant_id),
+                to_email=target_email,
+                template_key="invoice_notification",
+                context={
+                    "school_name": inst.name,
+                    "invoice_number": invoice.invoice_number,
+                    "amount": f"{float(net_amt):,.2f}",
+                    "currency": invoice.currency or "BDT",
+                    "due_date": invoice.due_date.strftime("%d %b %Y") if invoice.due_date else "Upon receipt",
+                },
+                idempotency_key=f"fee_invoice_issued:{invoice.id}",
+                commit=True,
+            )
+            schedule_background_dispatch(background_tasks, db, item)
+    except Exception as exc:
+        logger.warning("Optional invoice notification email skipped invoice=%s reason=%s", invoice.id, type(exc).__name__)
+
     return invoice
 
 

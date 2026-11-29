@@ -341,13 +341,27 @@ def dispatch_email_notification(
     claims: dict = Depends(require_roles(["admin", "superadmin"]))
 ):
     """
-    Dispatches an Email notification via configured SMTP server.
-    Returns truthful DeliveryResult (SENT, NOT_CONFIGURED, or FAILED).
+    Dispatches a transactional Email notification via the configured provider.
+    Enforces rate limiting, recipient validation, and header injection guards.
     """
     from app.services.communication_providers import email_provider
+    from app.services.email_providers import prevent_header_injection, sanitize_recipient_email
+    from app.services.rate_limiter import RateLimiterService
+
+    RateLimiterService.check_key_rate_limit(
+        f"comm_email:{claims.get('user_id')}",
+        max_requests=20,
+        window_seconds=60,
+    )
+    try:
+        clean_email = sanitize_recipient_email(payload.recipient_email)
+        clean_subject = prevent_header_injection(payload.subject, "subject")
+    except ValueError as err:
+        raise HTTPException(status_code=400, detail=str(err))
+
     result = email_provider.send_email(
-        to_email=payload.recipient_email,
-        subject=payload.subject,
+        to_email=clean_email,
+        subject=clean_subject,
         html_body=payload.html_content,
         text_body=payload.text_content
     )

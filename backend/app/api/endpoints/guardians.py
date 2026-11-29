@@ -1,9 +1,10 @@
+import hashlib
 import logging
 import re
 import uuid
 from typing import Any, List, Optional
 from datetime import date
-from fastapi import APIRouter, Depends, HTTPException, status
+from fastapi import APIRouter, BackgroundTasks, Depends, HTTPException, status
 from sqlalchemy import func
 from sqlalchemy.orm import Session
 from uuid import UUID
@@ -1018,6 +1019,7 @@ def onboard_guardian(
 @router.post("/{guardian_id}/portal/invite", status_code=status.HTTP_200_OK)
 def invite_guardian_portal(
     guardian_id: UUID,
+    background_tasks: BackgroundTasks,
     db: Session = Depends(get_db),
     tenant_id: str = Depends(get_current_tenant_id),
     claims: dict = Depends(require_roles(["admin"]))
@@ -1034,6 +1036,29 @@ def invite_guardian_portal(
         guardian_id=guardian.id,
         created_by_user_id=claims.get("user_id")
     )
+    try:
+        from app.services.email_service import enqueue_templated_email, schedule_background_dispatch
+        from app.services.institution import get_institution_profile
+        target_email = (guardian.email or getattr(user, "email", "") or "").strip().lower()
+        if target_email:
+            inst = get_institution_profile(db, tid_str)
+            item = enqueue_templated_email(
+                db,
+                tenant_id=tid_str,
+                to_email=target_email,
+                template_key="account_invitation",
+                context={
+                    "recipient_name": f"{guardian.first_name} {guardian.last_name or ''}".strip() or "Guardian",
+                    "school_name": inst.name,
+                    "role": "Guardian",
+                    "activation_url": f"/activate?token={raw_token}",
+                },
+                idempotency_key=f"guardian_portal_invite:{guardian.id}:{hashlib.sha256(raw_token.encode()).hexdigest()[:12]}",
+                commit=True,
+            )
+            schedule_background_dispatch(background_tasks, db, item)
+    except Exception as exc:
+        logger.warning("Optional guardian portal invite email skipped: %s", type(exc).__name__)
     return {
         "guardian_id": str(guardian.id),
         "user_id": str(user.id),

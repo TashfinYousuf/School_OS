@@ -1,6 +1,10 @@
+import datetime
+import logging
 import uuid
 import re
-from fastapi import APIRouter, Depends, HTTPException, status
+from fastapi import APIRouter, BackgroundTasks, Depends, HTTPException, status
+
+logger = logging.getLogger("educationos.users")
 from pydantic import BaseModel
 from sqlalchemy import or_
 from sqlalchemy.orm import Session
@@ -190,6 +194,7 @@ def update_user_me(
 @router.post("/me/change-password")
 def change_password_me(
     payload: ChangePasswordPayload,
+    background_tasks: BackgroundTasks,
     db: Session = Depends(get_db),
     current_user: User = Depends(get_current_active_user),
 ):
@@ -213,6 +218,24 @@ def change_password_me(
 
     current_user.password_hash = get_password_hash(new_pw)
     db.commit()
+    try:
+        from app.services.email_service import enqueue_templated_email, schedule_background_dispatch
+        if getattr(current_user, "email", None):
+            item = enqueue_templated_email(
+                db,
+                tenant_id=str(current_user.tenant_id),
+                to_email=current_user.email,
+                template_key="security_alert",
+                context={
+                    "event_title": "Password Changed",
+                    "event_detail": "Your EducationOS account password was changed from account security settings.",
+                },
+                idempotency_key=f"pw_change:{current_user.id}:{int(datetime.datetime.now(datetime.timezone.utc).timestamp() // 60)}",
+                commit=True,
+            )
+            schedule_background_dispatch(background_tasks, db, item)
+    except Exception as exc:
+        logger.warning("Optional password change security alert skipped: %s", type(exc).__name__)
     return {"message": "Password changed successfully."}
 
 

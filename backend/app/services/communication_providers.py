@@ -66,7 +66,7 @@ class EmailProvider:
         self.port = int(os.getenv("SMTP_PORT", "587").strip() or "587")
         self.user = os.getenv("SMTP_USER", "").strip()
         self.password = os.getenv("SMTP_PASSWORD", "").strip()
-        self.from_email = os.getenv("SMTP_FROM_EMAIL", self.user or "no-reply@educationos.local").strip()
+        self.from_email = os.getenv("RESEND_FROM_NOREPLY", os.getenv("SMTP_FROM_EMAIL", self.user or "noreply@educationosbd.com")).strip()
         self.from_name = os.getenv("SMTP_FROM_NAME", "EducationOS Platform").strip()
         self.use_tls = os.getenv("SMTP_USE_TLS", "true").lower() in ("true", "1", "yes")
 
@@ -114,7 +114,7 @@ class EmailProvider:
             )
 
         if prov == "mock":
-            logger.info(f"[MOCK EMAIL] To: {clean_to} | Subject: {subject} | Body: {html_body[:80]}...")
+            logger.info("[MOCK EMAIL] domain=%s subject=%s", clean_to.split("@", 1)[-1], subject[:60])
             return DeliveryResult(
                 channel="email",
                 status="SENT",
@@ -135,48 +135,32 @@ class EmailProvider:
         return self._send_smtp(clean_to, subject, html_body, text_body, now_iso)
 
     def _send_resend(self, to_email: str, subject: str, html_body: str, text_body: Optional[str], now_iso: str) -> DeliveryResult:
-        try:
-            payload = {
-                "from": f"{self.from_name} <{self.from_email}>" if "@" in self.from_email else f"EducationOS <onboarding@resend.dev>",
-                "to": [to_email],
-                "subject": subject,
-                "html": html_body,
-            }
-            if text_body:
-                payload["text"] = text_body
-            data = json.dumps(payload).encode("utf-8")
-            req = urllib.request.Request(
-                "https://api.resend.com/emails",
-                data=data,
-                headers={
-                    "Authorization": f"Bearer {self.resend_api_key}",
-                    "Content-Type": "application/json"
-                },
-                method="POST"
-            )
-            with urllib.request.urlopen(req, timeout=10) as resp:
-                resp_data = json.loads(resp.read().decode("utf-8"))
-                msg_id = resp_data.get("id", f"resend_{int(datetime.datetime.now().timestamp())}")
-                return DeliveryResult(
-                    channel="email",
-                    status="SENT",
-                    delivered=True,
-                    recipient=to_email,
-                    provider="resend",
-                    message_id=msg_id,
-                    dispatched_at=now_iso
-                )
-        except Exception as exc:
-            logger.error(f"Failed to send email via Resend to {to_email}: {exc}")
-            return DeliveryResult(
-                channel="email",
-                status="FAILED",
-                delivered=False,
-                recipient=to_email,
-                provider="resend",
-                error=str(exc),
-                dispatched_at=now_iso
-            )
+        from app.services.email_providers import (
+            EmailCategory,
+            EmailMessage,
+            ResendEmailProvider,
+            resolve_sender_for_category,
+        )
+        adapter = ResendEmailProvider(api_key=self.resend_api_key)
+        sender = self.from_email if "@educationosbd.com" in self.from_email.lower() else resolve_sender_for_category(EmailCategory.TRANSACTIONAL)
+        res = adapter.send(EmailMessage(
+            to_email=to_email,
+            from_email=sender,
+            subject=subject,
+            html_body=html_body,
+            text_body=text_body,
+            category=EmailCategory.TRANSACTIONAL,
+        ))
+        return DeliveryResult(
+            channel="email",
+            status=res.status,
+            delivered=res.delivered,
+            recipient=res.recipient,
+            provider="resend",
+            message_id=res.message_id,
+            error=res.error,
+            dispatched_at=res.dispatched_at or now_iso,
+        )
 
     def _send_brevo(self, to_email: str, subject: str, html_body: str, text_body: Optional[str], now_iso: str) -> DeliveryResult:
         try:
@@ -525,10 +509,17 @@ def dispatch_outbox_item(db: Session, outbox_item_id: Any) -> DeliveryResult:
     now_utc = datetime.datetime.now(datetime.timezone.utc)
 
     if channel == "EMAIL":
-        result = email_provider.send_email(
-            to_email=outbox_item.recipient,
-            subject=outbox_item.subject or "Notification from EducationOS",
-            html_body=outbox_item.body,
+        from app.services.email_service import dispatch_email_outbox_item
+        email_res = dispatch_email_outbox_item(db, outbox_item_id)
+        return DeliveryResult(
+            channel="email",
+            status=email_res.status,
+            delivered=email_res.delivered,
+            recipient=email_res.recipient,
+            provider=email_res.provider,
+            message_id=email_res.message_id,
+            error=email_res.error,
+            dispatched_at=email_res.dispatched_at,
         )
     elif channel == "SMS":
         result = sms_provider.send_sms(
@@ -582,6 +573,7 @@ def get_communications_health() -> Dict[str, Any]:
             "host": email_provider.host or None,
             "port": email_provider.port,
             "from_email": email_provider.from_email if email_provider.is_configured() else None,
+            "webhook_configured": bool(os.getenv("RESEND_WEBHOOK_SECRET", "").strip()),
             "status": "READY" if email_provider.is_configured() else "NOT_CONFIGURED",
             "action_required": None if email_provider.is_configured() else "Supply RESEND_API_KEY, BREVO_API_KEY, or SMTP credentials in backend/.env"
         },

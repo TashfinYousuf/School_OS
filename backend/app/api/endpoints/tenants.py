@@ -1,7 +1,10 @@
 import datetime
-from fastapi import APIRouter, Depends, HTTPException, status
+import logging
+from fastapi import APIRouter, BackgroundTasks, Depends, HTTPException, status
 from sqlalchemy.orm import Session
-from typing import List
+from typing import List, Optional
+
+logger = logging.getLogger("educationos.tenants")
 
 from app.api.deps import require_roles
 from app.core.database import get_db as get_global_db
@@ -131,9 +134,50 @@ def get_tenant_directory(
     return result
 
 
+def _safe_tenant_lifecycle_email(
+    db: Session,
+    background_tasks: Optional[BackgroundTasks],
+    *,
+    tenant_id: str,
+    template_key: str,
+    context: dict,
+    idempotency_key: str,
+) -> None:
+    try:
+        from app.models.tenant import User
+        from app.services.institution import get_institution_profile
+        from app.services.email_service import enqueue_templated_email, schedule_background_dispatch
+
+        inst = get_institution_profile(db, tenant_id)
+        target_email = (inst.email or "").strip().lower()
+        if not target_email:
+            t_row = db.query(Tenant).filter(Tenant.id == tenant_id).first()
+            target_email = ((getattr(t_row, "contact_email", None) or "") if t_row else "").strip().lower()
+        if not target_email:
+            adm = db.query(User).filter(User.tenant_id == tenant_id, User.role == "admin", User.is_active == True).first()
+            target_email = (adm.email if adm else "").strip().lower()
+        if not target_email:
+            return
+        ctx = dict(context)
+        ctx.setdefault("school_name", inst.name)
+        item = enqueue_templated_email(
+            db,
+            tenant_id=str(tenant_id),
+            to_email=target_email,
+            template_key=template_key,
+            context=ctx,
+            idempotency_key=idempotency_key,
+            commit=True,
+        )
+        schedule_background_dispatch(background_tasks, db, item)
+    except Exception as exc:
+        logger.warning("Optional tenant lifecycle email skipped tenant=%s reason=%s", tenant_id, type(exc).__name__)
+
+
 @router.post("/{tenant_id}/suspend")
 def suspend_tenant(
     tenant_id: str,
+    background_tasks: BackgroundTasks,
     db: Session = Depends(get_global_db),
     claims: dict = Depends(require_roles(["superadmin"]))
 ):
@@ -164,12 +208,24 @@ def suspend_tenant(
     )
     db.add(audit)
     db.commit()
+    _safe_tenant_lifecycle_email(
+        db,
+        background_tasks,
+        tenant_id=str(tenant_id),
+        template_key="security_alert",
+        context={
+            "event_title": "Institution Account Suspended",
+            "event_detail": "Your EducationOS institutional subscription status was updated to SUSPENDED. Contact billing@educationosbd.com for assistance.",
+        },
+        idempotency_key=f"tenant_suspended:{tenant_id}:{datetime.datetime.now(datetime.timezone.utc).strftime('%Y-%m-%d-%H')}",
+    )
     return {"status": "suspended", "tenant_id": tenant_id}
 
 
 @router.post("/{tenant_id}/activate")
 def activate_tenant(
     tenant_id: str,
+    background_tasks: BackgroundTasks,
     db: Session = Depends(get_global_db),
     claims: dict = Depends(require_roles(["superadmin"]))
 ):
@@ -206,6 +262,18 @@ def activate_tenant(
     )
     db.add(audit)
     db.commit()
+    _safe_tenant_lifecycle_email(
+        db,
+        background_tasks,
+        tenant_id=str(tenant_id),
+        template_key="school_registration_confirmation",
+        context={
+            "admin_name": "Administrator",
+            "school_code": str(tenant_id)[:8].upper(),
+            "dashboard_url": "/dashboard",
+        },
+        idempotency_key=f"tenant_activated:{tenant_id}:{now_utc.strftime('%Y-%m-%d-%H')}",
+    )
     return {"status": "active", "tenant_id": tenant_id}
 
 

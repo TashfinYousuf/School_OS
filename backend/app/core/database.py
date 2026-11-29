@@ -40,6 +40,7 @@ if "sqlite" not in str(DATABASE_URL).lower():
         "pool_recycle": 300,
         "max_overflow": 20,
         "pool_timeout": 10,
+        "connect_args": {"connect_timeout": 5},
     })
 else:
     from sqlalchemy.pool import StaticPool

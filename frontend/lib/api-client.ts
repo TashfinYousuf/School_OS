@@ -183,21 +183,113 @@ export async function performLogout(): Promise<void> {
   }
 }
 
+export type WakeProbeResult = {
+  ready: boolean;
+  status?: number;
+  reason?: "timeout" | "network" | "not_ready" | "cors";
+};
+
+/**
+ * Safely probes idempotent GET readiness (/readyz -> /livez) with bounded exponential backoff + jitter
+ * to wake hibernating containers without duplicating state-changing POST requests.
+ */
+export async function wakeBackendIfIdle(opts?: {
+  maxWaitMs?: number;
+  probeTimeoutMs?: number;
+  onAttempt?: (attempt: number) => void;
+}): Promise<WakeProbeResult> {
+  const maxWaitMs = opts?.maxWaitMs ?? 45000;
+  const probeTimeoutMs = opts?.probeTimeoutMs ?? 12000;
+  const deadline = Date.now() + maxWaitMs;
+  let attempt = 0;
+  let backoffMs = 1500;
+  let lastReason: WakeProbeResult["reason"] = "network";
+  let lastStatus: number | undefined;
+
+  while (Date.now() < deadline) {
+    attempt += 1;
+    opts?.onAttempt?.(attempt);
+    const remaining = deadline - Date.now();
+    if (remaining <= 0) break;
+
+    const controller = new AbortController();
+    const timer = setTimeout(() => controller.abort(), Math.min(probeTimeoutMs, remaining));
+    try {
+      const res = await fetch(resolveApiUrl("/readyz"), {
+        method: "GET",
+        cache: "no-store",
+        signal: controller.signal,
+      });
+      clearTimeout(timer);
+      lastStatus = res.status;
+
+      if (res.ok) {
+        return { ready: true, status: res.status };
+      }
+      if (res.status === 404) {
+        // Older backend image without /readyz -> verify /livez
+        const liveRes = await fetch(resolveApiUrl("/livez"), { method: "GET", cache: "no-store" });
+        if (liveRes.ok) return { ready: true, status: liveRes.status };
+      }
+      if (res.status === 503) {
+        try {
+          const body = await res.json();
+          if (body?.status === "not_ready") {
+            return { ready: false, status: 503, reason: "not_ready" };
+          }
+        } catch {
+          // Proxy 503 during Render wake-up: continue retrying idempotent GET
+        }
+        lastReason = "not_ready";
+      }
+    } catch (err: unknown) {
+      clearTimeout(timer);
+      if (err instanceof Error && err.name === "AbortError") {
+        lastReason = "timeout";
+      } else {
+        lastReason = "network";
+      }
+    }
+
+    const sleepLeft = deadline - Date.now();
+    if (sleepLeft <= 0) break;
+    const jitter = Math.floor(Math.random() * 500);
+    await new Promise((r) => setTimeout(r, Math.min(backoffMs + jitter, sleepLeft)));
+    backoffMs = Math.min(backoffMs * 2, 8000);
+  }
+
+  // Distinguish CORS block from server down when browser fetch failed with TypeError
+  if (lastReason === "network" && typeof window !== "undefined") {
+    try {
+      const c = new AbortController();
+      const t = setTimeout(() => c.abort(), 4000);
+      await fetch(resolveApiUrl("/livez"), { method: "GET", mode: "no-cors", signal: c.signal });
+      clearTimeout(t);
+      return { ready: false, reason: "cors" };
+    } catch {
+      // Unreachable even with no-cors -> true network/outage
+    }
+  }
+
+  return { ready: false, status: lastStatus, reason: lastReason };
+}
+
 /**
  * Canonical fetch with automatic headers and refresh handling
  */
 export async function fetchWithTenant(
   endpoint: string,
-  options: RequestInit = {}
+  options: RequestInit & { timeoutMs?: number } = {}
 ): Promise<Response> {
   const fullUrl = resolveApiUrl(endpoint);
+  const { timeoutMs, ...requestInit } = options;
 
   const token = getAccessToken();
   const activeTenantId = getActiveTenantId();
   const activeWorkspaceId = getActiveWorkspaceId();
 
-  const headers = new Headers(options.headers || {});
-  if (!headers.has("Content-Type") && !(options.body instanceof FormData)) {
+  const headers = new Headers(requestInit.headers || {});
+  if (!headers.has("Content-Type") && !(requestInit.body instanceof FormData)) {
     headers.set("Content-Type", "application/json");
   }
 
@@ -213,18 +305,36 @@ export async function fetchWithTenant(
     headers.set("X-Workspace-ID", activeWorkspaceId);
   }
 
+  let controller: AbortController | null = null;
+  let timer: ReturnType<typeof setTimeout> | null = null;
+  let signal = requestInit.signal;
+  if (timeoutMs && timeoutMs > 0 && !signal) {
+    controller = new AbortController();
+    signal = controller.signal;
+    timer = setTimeout(() => controller?.abort(), timeoutMs);
+  }
+
   let response: Response;
   try {
     response = await fetch(fullUrl, {
-      ...options,
+      ...requestInit,
       headers,
+      signal,
     });
-  } catch (netErr) {
-    throw netErr;
+  } finally {
+    if (timer) clearTimeout(timer);
   }
 
+  const isAuthLoginOrRefresh =
+    endpoint.includes("/auth/login") ||
+    endpoint.includes("/auth/staff") ||
+    endpoint.includes("/auth/student") ||
+    endpoint.includes("/auth/guardian") ||
+    endpoint.includes("/auth/platform/login") ||
+    endpoint.includes("/auth/refresh");
+
   // Handle 401 Unauthorized with token refresh rotation
-  if (response.status === 401 && !endpoint.includes("/auth/login") && !endpoint.includes("/auth/refresh")) {
+  if (response.status === 401 && !isAuthLoginOrRefresh) {
     const refreshToken = getRefreshToken();
 
     if (refreshToken) {
