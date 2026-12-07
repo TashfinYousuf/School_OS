@@ -247,7 +247,7 @@ export default function SchoolHomeView({ site }: { site: PublicSiteBootstrap }) 
         </section>
       )}
 
-      {/* 6. Why Kids Shine: Soft Blue (#EEF4F9) */}
+      {/* 6. Institutional Pillars: Soft Blue (#EEF4F9) */}
       {show("why_choose") && whyChooseItems.length > 0 && (
         <section className="bg-[var(--site-soft-blue,#EEF4F9)] border-b border-[var(--site-border,#E5E9EF)] py-16">
           <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8">
