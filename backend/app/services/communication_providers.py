@@ -293,8 +293,14 @@ class SmsProvider:
 
     def is_configured(self) -> bool:
         prov = self.active_provider_name
-        if prov in ("mock", "greenweb", "osel", "sslwireless"):
+        if prov == "mock":
             return True
+        if prov == "greenweb":
+            return bool(self.greenweb_api_key)
+        if prov == "osel":
+            return bool(self.osel_api_key)
+        if prov == "sslwireless":
+            return bool(self.api_key and self.api_url)
         if self.api_key and self.api_url:
             return True
         return False

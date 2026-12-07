@@ -10,13 +10,14 @@ import {
   Loader2, Sun, Moon, Monitor, CheckCircle2, Download, 
   UploadCloud, FileSpreadsheet, BookOpen, CreditCard, 
   Layers, Lock, AlertCircle, ArrowRight, Clock, Check, XCircle, RefreshCw,
-  ShieldCheck, Filter, Fingerprint, KeyRound
+  ShieldCheck, Filter, Fingerprint, KeyRound, Globe
 } from "lucide-react";
 import ResponsiveDialog from "@/components/ui/ResponsiveDialog";
+import DomainManagementPanel from "@/components/settings/DomainManagementPanel";
 import { APPROVED_PLANS } from "@/lib/plans";
 import { useInstitution } from "@/lib/institution";
 
-type SettingsTab = "general" | "academic" | "roster" | "appearance" | "security" | "billing";
+type SettingsTab = "general" | "domains" | "academic" | "roster" | "appearance" | "security" | "billing";
 
 export default function SettingsFullPage() {
   const [activeTab, setActiveTab] = useState<SettingsTab>("general");
@@ -341,7 +342,7 @@ export default function SettingsFullPage() {
     if (typeof window !== "undefined") {
       const params = new URLSearchParams(window.location.search);
       const tabParam = params.get("tab") as SettingsTab;
-      if (tabParam && ["general", "academic", "roster", "appearance", "security", "billing"].includes(tabParam)) {
+      if (tabParam && ["general", "domains", "academic", "roster", "appearance", "security", "billing"].includes(tabParam)) {
         setActiveTab(tabParam);
       }
     }
@@ -478,6 +479,7 @@ export default function SettingsFullPage() {
 
   const TABS: { id: SettingsTab; label: string; icon: React.ReactNode }[] = [
     { id: "general", label: language === "EN" ? "Institution Profile" : "প্রাতিষ্ঠানিক প্রোফাইল", icon: <Building2 size={16} /> },
+    { id: "domains", label: language === "EN" ? "Domains & Branding" : "ডোমেইন ও ব্র্যান্ডিং", icon: <Globe size={16} /> },
     { id: "academic", label: language === "EN" ? "Academic & Grading" : "কারিকুলাম ও গ্রেডিং", icon: <BookOpen size={16} /> },
     { id: "roster", label: language === "EN" ? "Student Roster Import" : "শিক্ষার্থী তালিকা ইমপোর্ট", icon: <FileSpreadsheet size={16} /> },
     { id: "appearance", label: language === "EN" ? "Appearance & Theme" : "থিম ও ডিসপ্লে", icon: <Palette size={16} /> },
@@ -930,6 +932,8 @@ export default function SettingsFullPage() {
       )}
 
       {/* TAB 6: BILLING & SUBSCRIPTION */}
+      {activeTab === "domains" && <DomainManagementPanel language={language} />}
+
       {activeTab === "billing" && (
         <div className="space-y-6 text-xs">
           {/* Header */}

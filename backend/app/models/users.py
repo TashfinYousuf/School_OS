@@ -1,4 +1,4 @@
-from sqlalchemy import Column, String, DateTime, ForeignKey, Date, Text
+from sqlalchemy import Column, String, DateTime, ForeignKey, Date, Text, Boolean, Integer
 from sqlalchemy.dialects.postgresql import UUID, JSONB
 from sqlalchemy.orm import relationship
 from sqlalchemy.sql import func
@@ -39,6 +39,12 @@ class Teacher(TenantAwareModel):
     experience = Column(JSONB, default=list, nullable=True)     # list of prior employment records
     cv_url = Column(String(500), nullable=True)
     bio = Column(Text, nullable=True)
+
+    # Public Institutional Website Directory (explicit admin opt-in only)
+    is_public_directory = Column(Boolean, default=False, nullable=False)
+    public_display_order = Column(Integer, default=0, nullable=False)
+    public_photo_url = Column(String(500), nullable=True)
+    public_bio = Column(Text, nullable=True)
 
     attendance_today = Column(String, default="Pending") # Present, Absent, Pending
     created_at = Column(DateTime(timezone=True), default=func.now())

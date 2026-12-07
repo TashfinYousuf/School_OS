@@ -18,6 +18,7 @@ from typing import Any, Callable, Dict, Optional
 from app.services.email_providers import (
     EmailCategory,
     prevent_header_injection,
+    resolve_reply_to_for_category,
     resolve_sender_for_category,
 )
 
@@ -30,6 +31,7 @@ class RenderedEmailTemplate:
     subject: str
     html_body: str
     text_body: str
+    reply_to: Optional[str] = None
     resend_alias: Optional[str] = None
     template_variables: Dict[str, Any] = field(default_factory=dict)
 
@@ -476,11 +478,63 @@ def _render_promotional_offer(ctx: Dict[str, Any]) -> RenderedEmailTemplate:
     )
 
 
+def _render_admission_inquiry_admin_alert(ctx: Dict[str, Any]) -> RenderedEmailTemplate:
+    school = ctx.get("school_name") or "EducationOS Institution"
+    lead_ref = ctx.get("lead_reference") or "LEAD"
+    student_name = ctx.get("student_name") or "Applicant"
+    guardian_name = ctx.get("guardian_name") or "Guardian"
+    intended_class = ctx.get("intended_class") or "N/A"
+    contact_number = ctx.get("contact_number") or "N/A"
+    whatsapp_number = ctx.get("whatsapp_number") or "N/A"
+    inquiry_message = ctx.get("inquiry_message") or "No additional note provided."
+    dashboard_url = _safe_url(ctx.get("dashboard_url") or "/dashboard/website")
+
+    subject = prevent_header_injection(
+        f"New Admission Inquiry ({lead_ref}) — {intended_class} | {school}",
+        "subject",
+    )
+    body = (
+        f"<h2 style='margin:0 0 12px;font-size:20px;color:#0f172a;'>New Admission Inquiry Received</h2>"
+        f"<p>A parent/guardian submitted an inquiry on the public website for <strong>{_esc(school)}</strong>.</p>"
+        f"<table role='presentation' cellspacing='0' cellpadding='6' style='width:100%;border-collapse:collapse;background:#f8fafc;border:1px solid #e2e8f0;border-radius:8px;font-size:14px;'>"
+        f"<tr><td><strong>Reference</strong></td><td>{_esc(lead_ref)}</td></tr>"
+        f"<tr><td><strong>Student Name</strong></td><td>{_esc(student_name)}</td></tr>"
+        f"<tr><td><strong>Intended Class</strong></td><td>{_esc(intended_class)}</td></tr>"
+        f"<tr><td><strong>Guardian Name</strong></td><td>{_esc(guardian_name)}</td></tr>"
+        f"<tr><td><strong>Mobile Number</strong></td><td>{_esc(contact_number)}</td></tr>"
+        f"<tr><td><strong>WhatsApp Number</strong></td><td>{_esc(whatsapp_number)}</td></tr>"
+        f"<tr><td><strong>Note</strong></td><td>{_esc(inquiry_message)}</td></tr>"
+        f"</table>"
+        f"<p style='margin:14px 0 0;font-size:13px;color:#475569;'>Pipeline stage: <strong>NEW</strong> (this is an inquiry, not a confirmed admission).</p>"
+        f"<p style='margin:20px 0 0;'><a href='{_esc(dashboard_url)}' style='display:inline-block;padding:12px 22px;background:#0f6a4b;color:#ffffff;text-decoration:none;font-weight:600;border-radius:8px;'>Open Admission Leads CRM</a></p>"
+    )
+    text = (
+        f"New Admission Inquiry — {school}\n"
+        f"Reference: {lead_ref}\n"
+        f"Student: {student_name}\n"
+        f"Intended Class: {intended_class}\n"
+        f"Guardian: {guardian_name}\n"
+        f"Mobile: {contact_number}\n"
+        f"WhatsApp: {whatsapp_number}\n"
+        f"Note: {inquiry_message}\n"
+        f"Open CRM: {dashboard_url}\n"
+    )
+    return RenderedEmailTemplate(
+        template_key="admission_inquiry_admin_alert",
+        category=EmailCategory.TRANSACTIONAL,
+        from_email=resolve_sender_for_category(EmailCategory.TRANSACTIONAL),
+        subject=subject,
+        html_body=_wrap_html(subject, "Admission Lead", "#0f6a4b", body),
+        text_body=text,
+    )
+
+
 TEMPLATE_REGISTRY: Dict[str, TemplateSpec] = {
     "account_invitation": TemplateSpec("account_invitation", EmailCategory.TRANSACTIONAL, _render_account_invitation),
     "school_registration_confirmation": TemplateSpec("school_registration_confirmation", EmailCategory.TRANSACTIONAL, _render_school_registration),
     "teacher_invitation": TemplateSpec("teacher_invitation", EmailCategory.TRANSACTIONAL, _render_teacher_invitation),
     "student_invitation": TemplateSpec("student_invitation", EmailCategory.TRANSACTIONAL, _render_student_invitation),
+    "admission_inquiry_admin_alert": TemplateSpec("admission_inquiry_admin_alert", EmailCategory.TRANSACTIONAL, _render_admission_inquiry_admin_alert),
     "password_recovery": TemplateSpec("password_recovery", EmailCategory.SECURITY, _render_password_recovery),
     "email_verification": TemplateSpec("email_verification", EmailCategory.SECURITY, _render_email_verification),
     "security_alert": TemplateSpec("security_alert", EmailCategory.SECURITY, _render_security_alert),
@@ -497,6 +551,7 @@ RESEND_ALIAS_MAP: Dict[str, Optional[str]] = {
     "account_invitation": "account-invitation",
     "teacher_invitation": "account-invitation",
     "student_invitation": "account-invitation",
+    "admission_inquiry_admin_alert": None,
     "payment_receipt": "payment-receipt",
     "subscription_confirmation": "subscription-invoice",
     "invoice_notification": "subscription-invoice",
@@ -552,8 +607,15 @@ def render_email_template(template_key: str, context: Optional[Dict[str, Any]] =
         raise ValueError(f"Unknown email template '{template_key}'.")
     ctx = context or {}
     rendered = spec.renderer(ctx)
+    explicit_reply_to = ctx.get("reply_to")
+    reply_to = (
+        prevent_header_injection(str(explicit_reply_to), "reply_to")
+        if explicit_reply_to
+        else resolve_reply_to_for_category(rendered.category)
+    )
     return replace(
         rendered,
+        reply_to=reply_to,
         resend_alias=RESEND_ALIAS_MAP.get(template_key),
         template_variables=_build_resend_variables(template_key, ctx),
     )
@@ -565,6 +627,7 @@ def list_registered_templates() -> Dict[str, Dict[str, Any]]:
             "category": spec.category.value,
             "resend_alias": RESEND_ALIAS_MAP.get(key),
             "from_email": resolve_sender_for_category(spec.category),
+            "reply_to": resolve_reply_to_for_category(spec.category),
         }
         for key, spec in TEMPLATE_REGISTRY.items()
     }

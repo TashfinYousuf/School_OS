@@ -5,7 +5,7 @@ import React, { useState, Suspense } from "react";
 import Link from "next/link";
 import { useSearchParams, useRouter } from "next/navigation";
 import { ShieldCheck, CheckCircle2, AlertCircle, Loader2, ArrowRight, KeyRound } from "lucide-react";
-import { fetchWithTenant } from "@/lib/api-client";
+import { resolveApiUrl } from "@/lib/api-client";
 
 function VerifyOtpForm() {
   const router = useRouter();
@@ -23,8 +23,7 @@ function VerifyOtpForm() {
     setError(null);
 
     try {
-      const apiBase = (process.env.NEXT_PUBLIC_API_URL || "http://localhost:8000").replace(/\/$/, "");
-      const res = await fetch(`${apiBase}/api/v1/auth/mfa/verify`, {
+      const res = await fetch(resolveApiUrl("/api/v1/auth/mfa/verify"), {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({

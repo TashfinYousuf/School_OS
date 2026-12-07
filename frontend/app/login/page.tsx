@@ -11,11 +11,18 @@ import {
 import { useLanguage } from "@/components/providers";
 import ThemeToggle from "@/components/ThemeToggle";
 import { fetchWithTenant, clearSession, resolveApiUrl, wakeBackendIfIdle } from "@/lib/api-client";
+import {
+  buildDomainCacheKey,
+  isPlatformControlHost,
+  normalizeRequestHostname,
+  resolvePublicDomain,
+  type ResolvedDomainMetadata,
+} from "@/lib/tenant-domain";
 
 type Tab = "staff" | "student" | "guardian";
 
 const ALLOWED_ROLES: Record<Tab, string[]> = {
-  staff: ["admin", "teacher", "superadmin"],
+  staff: ["admin", "teacher", "superadmin", "finance_officer", "accountant"],
   student: ["student"],
   guardian: ["guardian"],
 };
@@ -149,6 +156,19 @@ async function postAuth(
   return data;
 }
 
+function decodeJwtSub(token?: string): string {
+  if (!token) return "";
+  try {
+    const parts = token.split(".");
+    if (parts.length < 2) return "";
+    const json = atob(parts[1].replace(/-/g, "+").replace(/_/g, "/"));
+    const payload = JSON.parse(json);
+    return String(payload?.user_id || payload?.sub || "");
+  } catch {
+    return "";
+  }
+}
+
 function persistSession(data: any, role: string) {
   clearSession();
   localStorage.setItem("token", data.access_token);
@@ -159,6 +179,8 @@ function persistSession(data: any, role: string) {
   localStorage.setItem("user_role", role);
   localStorage.setItem("user_name", data.name ?? "");
   localStorage.setItem("tenant_id", String(data.tenant_id ?? ""));
+  const uid = String(data.user_id || data.user?.id || decodeJwtSub(data.access_token) || "");
+  if (uid) localStorage.setItem("user_id", uid);
   if (data.student_id) localStorage.setItem("student_id", String(data.student_id));
   if (data.active_workspace_id) localStorage.setItem("active_workspace_id", String(data.active_workspace_id));
   window.dispatchEvent(new Event("auth-changed"));
@@ -207,6 +229,7 @@ function UnifiedAuthForm() {
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
   const initialSchoolCode = searchParams.get("school_code") || searchParams.get("code") || "";
   const [schoolCode, setSchoolCode] = useState(initialSchoolCode);
+  const [domainBranding, setDomainBranding] = useState<ResolvedDomainMetadata | null>(null);
 
   useEffect(() => {
     if (tabParam === "student" || tabParam === "guardian" || tabParam === "staff") {
@@ -228,7 +251,7 @@ function UnifiedAuthForm() {
     const token = localStorage.getItem("access_token") || localStorage.getItem("token");
     const role = (localStorage.getItem("user_role") || "").toLowerCase();
     if (token) {
-      const defaultDest = role === "student" ? "/dashboard/students" : role === "guardian" ? "/dashboard/guardians" : "/dashboard";
+      const defaultDest = role === "superadmin" ? "/dashboard/platform" : "/dashboard";
       router.replace(getSafeReturnUrl(returnTo, defaultDest));
     }
   }, [router, returnTo]);
@@ -239,6 +262,44 @@ function UnifiedAuthForm() {
     fetch(resolveApiUrl("/livez"), { method: "GET", cache: "no-store", signal: controller.signal }).catch(() => {});
     return () => controller.abort();
   }, []);
+
+  // Resolve school branding metadata when opened via school subdomain or verified custom domain
+  // (display-only; NEVER authenticates or grants tenant access without verified credentials + JWT)
+  useEffect(() => {
+    let active = true;
+    const host = normalizeRequestHostname(typeof window !== "undefined" ? window.location.host : "");
+    if (!host || isPlatformControlHost(host)) return;
+
+    const key = buildDomainCacheKey(host, "login");
+    try {
+      const cached = sessionStorage.getItem(key);
+      if (cached) {
+        const parsed = JSON.parse(cached) as ResolvedDomainMetadata;
+        if (active && parsed?.found && !parsed.is_platform_host) {
+          setDomainBranding(parsed);
+        }
+      }
+    } catch {
+      // ignore
+    }
+
+    resolvePublicDomain(host, 4000).then((res) => {
+      if (!active || !res.ok || !res.data?.found || res.data.is_platform_host) return;
+      setDomainBranding(res.data);
+      if (!initialSchoolCode && res.data.school_code) {
+        setSchoolCode((prev) => prev || res.data?.school_code || "");
+      }
+      try {
+        sessionStorage.setItem(key, JSON.stringify(res.data));
+      } catch {
+        // ignore
+      }
+    });
+
+    return () => {
+      active = false;
+    };
+  }, [initialSchoolCode]);
 
   // School code is only populated if provided via explicit invitation URL search params
   useEffect(() => {
@@ -265,6 +326,10 @@ function UnifiedAuthForm() {
     setStatusMsg(null);
     try {
       const data = await postAuth(path, body, setStatusMsg);
+      if (data?.mfa_required && data?.mfa_token) {
+        router.push(`/verify-otp?token=${encodeURIComponent(String(data.mfa_token))}`);
+        return;
+      }
       const role = String(data?.role ?? "").toLowerCase();
       if (!data?.access_token || !ALLOWED_ROLES[tab].includes(role)) {
         throw new Error(role ? `This account (${role}) cannot sign in on this tab.` : "Unexpected response from the server.");
@@ -274,10 +339,8 @@ function UnifiedAuthForm() {
       const defaultDest =
         role === "superadmin"
           ? "/dashboard/platform"
-          : role === "student"
-          ? "/dashboard/students"
-          : role === "guardian"
-          ? "/dashboard/guardians"
+          : role === "finance_officer" || role === "accountant"
+          ? "/dashboard/finance"
           : "/dashboard";
       router.push(getSafeReturnUrl(returnTo, defaultDest));
     } catch (err) {
@@ -325,6 +388,12 @@ function UnifiedAuthForm() {
           {/* <h1 className="text-xl font-bold tracking-tight text-gray-900 dark:text-white">
             {language === "EN" ? "Welcome Back" : "স্বাগতম"}
           </h1> */}
+          {domainBranding?.school_name && (
+            <div className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full bg-blue-50 dark:bg-blue-500/10 border border-blue-200 dark:border-blue-500/20 text-blue-700 dark:text-blue-300 text-xs font-semibold">
+              <Building2 size={13} />
+              <span>{domainBranding.school_name}</span>
+            </div>
+          )}
           <p className="text-xs text-gray-500 dark:text-gray-400">
             {language === "EN" ? "Sign in to access your institutional workspace" : "আপনার প্রাতিষ্ঠানিক পোর্টালে প্রবেশ করুন"}
           </p>

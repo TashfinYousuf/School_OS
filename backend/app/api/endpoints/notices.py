@@ -15,6 +15,7 @@ from app.api.deps import get_db, get_current_tenant_id, get_current_user_claims,
 from app.models.notice import Notice, NoticeAcknowledgement
 from app.schemas.notice import NoticeCreate, NoticeResponse
 from app.core.ai_client import ai_client as client
+from app.services.website_service import emit_website_sync_event
 
 router = APIRouter()
 
@@ -134,10 +135,20 @@ def publish_notice(
 
     notice = Notice(
         tenant_id=tid,
+        memo_no=payload.memo_no,
         title=payload.title,
         content=payload.content,
-        official_notice=payload.content,
+        official_notice=payload.official_notice or payload.content,
+        guardian_sms=payload.guardian_sms,
+        social_copy=payload.social_copy,
+        category=(payload.category or "GENERAL").upper(),
+        is_public=bool(payload.is_public),
+        is_pinned=bool(payload.is_pinned),
+        attachment_url=payload.attachment_url,
+        scheduled_publish_at=payload.scheduled_publish_at,
+        workflow_status=(payload.workflow_status or ("PUBLISHED" if payload.is_published else "DRAFT")).upper(),
         target_audience=payload.target_audience.upper(),
+        target_class=payload.target_class,
         is_published=payload.is_published,
         expiry_date=payload.expiry_date,
         created_by_user_id=author_id,
@@ -145,6 +156,60 @@ def publish_notice(
         status="Published" if payload.is_published else "Draft",
     )
     db.add(notice)
+    db.flush()
+    emit_website_sync_event(
+        db,
+        tenant_id=tid,
+        event_type="NOTICE_UPDATED",
+        entity_type="Notice",
+        entity_id=str(notice.id),
+        payload={"title": notice.title, "is_public": bool(notice.is_public)},
+    )
+    db.commit()
+    db.refresh(notice)
+    return notice
+
+
+@router.patch("/{notice_id}", response_model=NoticeResponse)
+def update_notice(
+    notice_id: uuid.UUID,
+    payload: NoticeCreate,
+    db: Session = Depends(get_db),
+    tenant_id: str = Depends(get_current_tenant_id),
+    _=Depends(require_roles(["admin", "superadmin"]))
+):
+    """
+    Updates an existing institutional notice in the single authoritative notices table
+    and emits a transactional website sync event so the public website reflects changes immediately.
+    """
+    tid = str(tenant_id)
+    notice = db.query(Notice).filter(Notice.id == notice_id, Notice.tenant_id == tid).first()
+    if not notice:
+        raise HTTPException(status_code=404, detail="Notice not found in this institutional workspace.")
+
+    notice.title = payload.title
+    notice.content = payload.content
+    notice.official_notice = payload.official_notice or payload.content
+    notice.category = (payload.category or "GENERAL").upper()
+    notice.is_public = bool(payload.is_public)
+    notice.is_pinned = bool(payload.is_pinned)
+    notice.attachment_url = payload.attachment_url
+    notice.scheduled_publish_at = payload.scheduled_publish_at
+    notice.target_audience = payload.target_audience.upper()
+    notice.target_class = payload.target_class
+    notice.is_published = payload.is_published
+    notice.expiry_date = payload.expiry_date
+    notice.status = "Published" if payload.is_published else "Draft"
+    notice.workflow_status = (payload.workflow_status or ("PUBLISHED" if payload.is_published else "DRAFT")).upper()
+
+    emit_website_sync_event(
+        db,
+        tenant_id=tid,
+        event_type="NOTICE_UPDATED",
+        entity_type="Notice",
+        entity_id=str(notice.id),
+        payload={"title": notice.title, "is_public": bool(notice.is_public)},
+    )
     db.commit()
     db.refresh(notice)
     return notice
@@ -165,6 +230,14 @@ def delete_notice(
     if not notice:
         raise HTTPException(status_code=404, detail="Notice not found in this institutional workspace.")
     db.delete(notice)
+    emit_website_sync_event(
+        db,
+        tenant_id=tid,
+        event_type="NOTICE_UPDATED",
+        entity_type="Notice",
+        entity_id=str(notice_id),
+        payload={"deleted": True},
+    )
     db.commit()
     return {"message": "Notice deleted successfully"}
 

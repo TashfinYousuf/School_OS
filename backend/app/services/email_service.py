@@ -46,6 +46,7 @@ from app.services.email_providers import (
     SmtpEmailProvider,
     MockEmailProvider,
     is_synthetic_internal_email,
+    resolve_reply_to_for_category,
     resolve_sender_for_category,
     sanitize_recipient_email,
 )
@@ -478,6 +479,7 @@ def enqueue_templated_email(
         "template_variables": rendered.template_variables,
         "category": rendered.category.value,
         "from_email": rendered.from_email,
+        "reply_to": rendered.reply_to,
         "headers": headers,
         "text_body": rendered.text_body,
         "tags": {
@@ -647,9 +649,11 @@ def dispatch_email_outbox_item(db: Session, outbox_item_id: Any) -> EmailSendRes
         category = EmailCategory.TRANSACTIONAL
 
     from_email = meta.get("from_email") or resolve_sender_for_category(category)
+    reply_to = meta.get("reply_to") or resolve_reply_to_for_category(category)
     msg = EmailMessage(
         to_email=item.recipient,
         from_email=from_email,
+        reply_to=reply_to,
         subject=item.subject or "Notification from EducationOS",
         html_body=item.body,
         text_body=meta.get("text_body"),

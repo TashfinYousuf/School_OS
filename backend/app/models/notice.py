@@ -29,7 +29,16 @@ class Notice(Base):
     target_audience = Column(String(50), default="ALL", nullable=False) # ALL, PARENTS, TEACHERS, STUDENTS
     target_class = Column(String(50), nullable=True) # None = all classes
     
-    # Publication Lifecycle
+    # Publication Lifecycle & Public Website Metadata
+    category = Column(String(50), default="GENERAL", nullable=False)     # GENERAL, ADMISSION, EXAMINATION, HOLIDAY, ACADEMIC, EVENT
+    is_public = Column(Boolean, default=False, nullable=False)           # True => visible on public school website
+    is_pinned = Column(Boolean, default=False, nullable=False)
+    attachment_url = Column(String(500), nullable=True)
+    scheduled_publish_at = Column(DateTime(timezone=True), nullable=True)
+    workflow_status = Column(String(32), default="PUBLISHED", nullable=False)  # DRAFT, REVIEW, APPROVED, PUBLISHED, ARCHIVED
+    reviewed_by_user_id = Column(String(64), nullable=True)
+    reviewed_at = Column(DateTime(timezone=True), nullable=True)
+
     status = Column(String(32), default="Published", nullable=False)    # Draft, Published, Archived
     is_published = Column(Boolean, default=True, nullable=False)
     expiry_date = Column(Date, nullable=True)

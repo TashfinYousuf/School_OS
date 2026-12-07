@@ -12,6 +12,7 @@ frontend/.env.local
 frontend/.env.*.local
 *.local
 .qa-credentials.local
+**/mfa_store.json
 *.secret
 *.key
 *.pem

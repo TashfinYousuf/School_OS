@@ -45,7 +45,7 @@ function ActivationForm() {
     if (urlToken) {
       const clean = urlToken.trim();
       setToken(clean);
-      fetchWithTenant(`/api/v1/auth/invitation-status?token=${encodeURIComponent(clean)}`)
+      fetchWithTenant(`/api/v1/auth/activate/status?token=${encodeURIComponent(clean)}`)
         .then((res) => (res.ok ? res.json() : null))
         .then((data) => {
           if (data?.valid) {

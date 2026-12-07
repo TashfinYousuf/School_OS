@@ -57,6 +57,9 @@ export default function NoticeBoardPage() {
   const [title, setTitle] = useState("");
   const [content, setContent] = useState("");
   const [targetAudience, setTargetAudience] = useState<"ALL" | "PARENTS" | "TEACHERS" | "STUDENTS">("ALL");
+  const [noticeCategory, setNoticeCategory] = useState("GENERAL");
+  const [publishToWebsite, setPublishToWebsite] = useState(true);
+  const [pinNotice, setPinNotice] = useState(false);
 
   useEffect(() => {
     const role = (localStorage.getItem("user_role") || "student").toLowerCase();
@@ -87,7 +90,10 @@ export default function NoticeBoardPage() {
         body: JSON.stringify({
           title,
           content,
-          target_audience: targetAudience
+          target_audience: targetAudience,
+          category: noticeCategory,
+          is_public: publishToWebsite,
+          is_pinned: pinNotice,
         })
       });
 
@@ -427,6 +433,44 @@ export default function NoticeBoardPage() {
                 <option value="TEACHERS">শুধুমাত্র শিক্ষক (TEACHERS)</option>
                 <option value="STUDENTS">শুধুমাত্র শিক্ষার্থী (STUDENTS)</option>
               </select>
+            </div>
+
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+              <div>
+                <label className="font-semibold text-gray-700 dark:text-gray-400">
+                  {language === "EN" ? "Notice Category" : "বিজ্ঞপ্তির ধরন"}
+                </label>
+                <select
+                  value={noticeCategory}
+                  onChange={(e) => setNoticeCategory(e.target.value)}
+                  className="w-full mt-1 p-2.5 bg-gray-50 dark:bg-black/40 border border-gray-200 dark:border-white/10 rounded-xl outline-none"
+                >
+                  <option value="GENERAL">General Notice</option>
+                  <option value="ADMISSION">Admission Notice</option>
+                  <option value="EXAMINATION">Examination Notice</option>
+                  <option value="HOLIDAY">Holiday Notice</option>
+                  <option value="ACADEMIC">Academic Notice</option>
+                  <option value="EVENT">Event Announcement</option>
+                </select>
+              </div>
+              <div className="flex flex-col justify-end gap-2 pb-1">
+                <label className="inline-flex items-center gap-2 text-xs font-semibold text-gray-700 dark:text-gray-300 cursor-pointer">
+                  <input
+                    type="checkbox"
+                    checked={publishToWebsite}
+                    onChange={(e) => setPublishToWebsite(e.target.checked)}
+                  />
+                  <span>{language === "EN" ? "Also publish on Public School Website" : "পাবলিক ওয়েবসাইটেও প্রকাশ করুন"}</span>
+                </label>
+                <label className="inline-flex items-center gap-2 text-xs font-semibold text-gray-700 dark:text-gray-300 cursor-pointer">
+                  <input
+                    type="checkbox"
+                    checked={pinNotice}
+                    onChange={(e) => setPinNotice(e.target.checked)}
+                  />
+                  <span>{language === "EN" ? "Pin to top of Notice Board" : "নোটিশ বোর্ডের শীর্ষে পিন করুন"}</span>
+                </label>
+              </div>
             </div>
 
             <div>

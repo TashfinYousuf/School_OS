@@ -187,12 +187,20 @@ export default function LiveExamsPage() {
     }));
   };
 
+  const getActorStudentId = () =>
+    (typeof window !== "undefined"
+      ? localStorage.getItem("student_id") || localStorage.getItem("user_id")
+      : null) || "";
+
   const executeSubmit = async () => {
     if (!activeExam) return;
+    const studentId = getActorStudentId();
+    if (!studentId) {
+      alert("Missing authenticated student identity. Please sign in again.");
+      return;
+    }
     setSubmitting(true);
     try {
-      const studentId = localStorage.getItem("user_id") || "48b63bba-313a-488c-85a3-5baa1b6bb193";
-
       const res = await fetchWithTenant("/api/v1/academy/submit-exam", {
         method: "POST",
         body: JSON.stringify({
@@ -205,6 +213,9 @@ export default function LiveExamsPage() {
       if (res.ok) {
         const data = await res.json();
         setEvaluationResult(data);
+      } else {
+        const err = await res.json().catch(() => ({}));
+        alert(typeof err?.detail === "string" ? err.detail : "Failed to submit exam.");
       }
     } finally {
       setSubmitting(false);
@@ -230,7 +241,11 @@ export default function LiveExamsPage() {
     if (!evaluationResult || !activeExam) return;
     setDispatchStatus("sending");
     try {
-      const studentId = localStorage.getItem("user_id") || "48b63bba-313a-488c-85a3-5baa1b6bb193";
+      const studentId = getActorStudentId();
+      if (!studentId) {
+        setDispatchStatus("error");
+        return;
+      }
 
       const res = await fetchWithTenant("/api/v1/academy/dispatch-result-sms", {
         method: "POST",
@@ -261,7 +276,11 @@ export default function LiveExamsPage() {
     formData.append("file", file);
 
     try {
-      const studentId = localStorage.getItem("user_id") || "48b63bba-313a-488c-85a3-5baa1b6bb193";
+      const studentId = getActorStudentId();
+      if (!studentId) {
+        alert("Missing authenticated student identity. Please sign in again.");
+        return;
+      }
 
       const res = await fetchWithTenant(`/api/v1/academy/omr-camera-scan?exam_id=${selectedOmrExamId}&student_id=${studentId}`, {
         method: "POST",
@@ -390,14 +409,16 @@ export default function LiveExamsPage() {
                       <ChevronRight size={14} />
                     </button>
 
-                    {/* 🚀 NEW: Delete Live Exam Action Button */}
-                    <button
-                      onClick={(e) => handleDeleteExam(ex.id, e)}
-                      className="p-2 text-gray-400 hover:text-red-500 hover:bg-red-50 dark:hover:bg-red-500/10 rounded-xl transition-all"
-                      title="Delete Exam"
-                    >
-                      <Trash2 size={15} />
-                    </button>
+                    {(userRole === "admin" || userRole === "teacher") && (
+                      <button
+                        onClick={(e) => handleDeleteExam(ex.id, e)}
+                        className="p-2 text-gray-400 hover:text-red-500 hover:bg-red-50 dark:hover:bg-red-500/10 rounded-xl transition-all"
+                        title="Delete Exam"
+                        aria-label="Delete Exam"
+                      >
+                        <Trash2 size={15} />
+                      </button>
+                    )}
                   </div>
                 </div>
               ))}

@@ -4,7 +4,7 @@ import * as React from "react";
 import { useRouter } from "next/navigation";
 import {
   Settings, Users, GraduationCap, Sparkles, Search, BookOpen, 
-  UserPlus, Loader2, Bot, Wallet, Fingerprint, Trophy, School, ArrowRight
+  UserPlus, Loader2, Bot, Wallet, Fingerprint, Trophy, School, ArrowRight, Globe
 } from "lucide-react";
 
 import {
@@ -194,6 +194,10 @@ export function CommandMenu() {
                     <CommandSeparator className="bg-gray-100 dark:bg-white/10 my-1" />
 
                     <CommandGroup heading="System Navigation">
+                      <CommandItem className="cursor-pointer text-xs dark:text-gray-400" onSelect={() => runCommand(() => router.push("/dashboard/website"))}>
+                        <Globe className="mr-2 h-3.5 w-3.5 text-emerald-500" />
+                        <span>Website &amp; CMS / Lead CRM</span>
+                      </CommandItem>
                       <CommandItem className="cursor-pointer text-xs dark:text-gray-400" onSelect={() => runCommand(() => router.push("/dashboard/exams"))}>
                         <BookOpen className="mr-2 h-3.5 w-3.5" />
                         <span>Question Paper Generator</span>

@@ -340,7 +340,10 @@ def _staff_login(db: Session, request: Request, response: Response, email: str, 
 
     q = db.query(User).filter(func.lower(User.email) == email)          # case-insensitive (#9)
     if scope:
-        q = q.filter(User.tenant_id == scope)
+        try:
+            q = q.filter(User.tenant_id == uuid.UUID(str(scope)))
+        except ValueError:
+            return []
     matches = q.limit(2).all()
     if len(matches) > 1:                                                # same email in 2 schools, no scope
         logger.warning("ambiguous staff email without school scope id=%s", _fp(email))
@@ -385,10 +388,11 @@ def _staff_login(db: Session, request: Request, response: Response, email: str, 
 
     user_meta = getattr(user, "metadata_payload", None) or {}
     has_mfa = (
-        user_meta.get("mfa_enabled")
+        bool(getattr(user, "mfa_enabled", False) and getattr(user, "mfa_totp_secret", None))
+        or user_meta.get("mfa_enabled")
         or (str(user.id) in _MFA_USER_SECRETS and bool(_MFA_USER_SECRETS[str(user.id)].get("secret")))
     )
-    if role == "superadmin" and has_mfa:
+    if has_mfa and (role == "superadmin" or getattr(user, "mfa_enabled", False)):
         mfa_token = create_access_token(
             data={
                 "sub": str(user.id),
@@ -453,7 +457,8 @@ def login_platform_owner(
 
     user_meta = getattr(user, "metadata_payload", None) or {}
     has_mfa = (
-        user_meta.get("mfa_enabled")
+        bool(getattr(user, "mfa_enabled", False) and getattr(user, "mfa_totp_secret", None))
+        or user_meta.get("mfa_enabled")
         or (str(user.id) in _MFA_USER_SECRETS and bool(_MFA_USER_SECRETS[str(user.id)].get("secret")))
     )
 
@@ -524,18 +529,28 @@ def login_guardian(payload: GuardianLoginPayload, request: Request, response: Re
         _failed(request, "guardian", ip_key, id_key, identifier or adm)
         raise _auth_fail("Invalid admission number, credentials, or unauthorized access.")
 
-    # 2. Look up User account by email, phone, or username with guardian role
-    user_q = db.query(User).filter(
-        (User.email.ilike(identifier)) |
-        (User.username.ilike(identifier)) |
-        (User.phone_number == clean_phone) |
-        (User.email.ilike(f"%{clean_phone}%")),
-        func.lower(User.role) == "guardian",
-        User.is_active == True,
-    )
-    if scope:
-        user_q = user_q.filter(User.tenant_id == scope)
-    user = user_q.first()
+    # 2. Look up User account by exact email, username, or validated phone with guardian role
+    user_filters = []
+    if identifier:
+        user_filters.append(func.lower(User.email) == identifier.lower())
+        user_filters.append(func.lower(User.username) == identifier.lower())
+    if clean_phone and len(clean_phone) >= 6:
+        user_filters.append(User.phone_number == clean_phone)
+
+    user = None
+    if user_filters:
+        user_q = db.query(User).filter(
+            or_(*user_filters),
+            func.lower(User.role) == "guardian",
+            User.is_active == True,
+        )
+        if scope:
+            try:
+                user_q = user_q.filter(User.tenant_id == uuid.UUID(str(scope)))
+            except ValueError:
+                user_q = None
+        if user_q is not None:
+            user = user_q.first()
 
     # Fallback: resolve User through linked Guardian profile by phone or email
     if not user:
@@ -1564,33 +1579,40 @@ def verify_totp(secret_base32: str, code: str, window: int = 1) -> bool:
 @router.post("/mfa/verify", status_code=status.HTTP_200_OK)
 def verify_mfa_token(
     payload: MFAVerifyRequest,
+    request: Request,
     response: Response,
     db: Session = Depends(get_db),
 ):
     """
     Validates a 6-digit TOTP code or an unused recovery code.
-    Upon successful validation, issues a fully authenticated access/refresh token pair.
+    Requires a signed mfa_token JWT (rejects raw email/username bypasses) and applies brute-force throttling.
     """
-    user_id = None
+    try:
+        token_claims = decode_token(payload.mfa_token, verify_revocation=True)
+    except Exception:
+        raise HTTPException(
+            status_code=status.HTTP_401_UNAUTHORIZED,
+            detail="MFA token invalid or expired.",
+            headers={"WWW-Authenticate": "Bearer"},
+        )
+
+    user_id = token_claims.get("sub") or token_claims.get("user_id")
+    if not user_id:
+        raise HTTPException(
+            status_code=status.HTTP_401_UNAUTHORIZED,
+            detail="MFA token invalid or missing subject.",
+            headers={"WWW-Authenticate": "Bearer"},
+        )
+
+    ip_key, id_key = _guard(request, "mfa_verify", str(user_id))
+
     user = None
     try:
-        token_claims = decode_token(payload.mfa_token, verify_revocation=False)
-        user_id = token_claims.get("sub") or token_claims.get("user_id")
+        user = db.query(User).filter(User.id == uuid.UUID(str(user_id))).first()
     except Exception:
-        pass
+        user = db.query(User).filter(User.id == user_id).first()
 
-    if user_id:
-        try:
-            user = db.query(User).filter(User.id == uuid.UUID(str(user_id))).first()
-        except Exception:
-            user = db.query(User).filter(User.id == user_id).first()
-    else:
-        # Fallback: check if mfa_token contains an email or username
-        user = db.query(User).filter(
-            or_(User.email.ilike(payload.mfa_token.strip()), User.username == payload.mfa_token.strip())
-        ).first()
-
-    if not user:
+    if not user or not user.is_active:
         raise HTTPException(
             status_code=status.HTTP_401_UNAUTHORIZED,
             detail="MFA token invalid or user not found.",
@@ -1598,9 +1620,14 @@ def verify_mfa_token(
         )
 
     user_meta = getattr(user, "metadata_payload", None) or {}
-    mfa_secret = user_meta.get("mfa_secret") or _MFA_USER_SECRETS.get(str(user.id), {}).get("secret")
+    mfa_secret = (
+        getattr(user, "mfa_totp_secret", None)
+        or user_meta.get("mfa_secret")
+        or _MFA_USER_SECRETS.get(str(user.id), {}).get("secret")
+    )
     recovery_hashes = list(
-        user_meta.get("recovery_code_hashes")
+        getattr(user, "mfa_recovery_codes", None)
+        or user_meta.get("recovery_code_hashes")
         or _MFA_USER_SECRETS.get(str(user.id), {}).get("recovery_code_hashes", [])
     )
 
@@ -1618,15 +1645,19 @@ def verify_mfa_token(
             used_recovery_hash = code_hash
 
     if not is_valid:
+        _failed(request, "mfa_verify", ip_key, id_key, str(user.id))
         raise HTTPException(
             status_code=status.HTTP_401_UNAUTHORIZED,
             detail="Invalid MFA verification code or recovery code.",
             headers={"WWW-Authenticate": "Bearer"},
         )
 
+    _limiter.reset(id_key)
     # Enforce single-use on recovery codes
     if used_recovery_hash:
         recovery_hashes.remove(used_recovery_hash)
+        if hasattr(user, "mfa_recovery_codes") and isinstance(getattr(user, "mfa_recovery_codes", None), list):
+            user.mfa_recovery_codes = recovery_hashes
         if hasattr(user, "metadata_payload"):
             user.metadata_payload = {**user_meta, "recovery_code_hashes": recovery_hashes}
         if str(user.id) in _MFA_USER_SECRETS:
@@ -1793,71 +1824,24 @@ def get_passkey_login_challenge(
     }
 
 
-@router.post("/passkey/login-verify", status_code=status.HTTP_200_OK)
+@router.post("/passkey/login-verify", status_code=status.HTTP_501_NOT_IMPLEMENTED)
 def verify_passkey_login(
     payload: PasskeyLoginVerifyPayload,
+    request: Request,
     response: Response,
     db: Session = Depends(get_db),
 ):
-    """Verifies passkey assertion signature and issues authenticated tokens."""
-    clean_email = payload.email.strip().lower()
-    with _WEBAUTHN_LOCK:
-        saved = _WEBAUTHN_CHALLENGES.pop(clean_email, None)
-        if not saved or (time.time() - saved.get("created_at", 0) > 300):
-            raise HTTPException(status_code=400, detail="WebAuthn challenge expired or invalid.")
-        user_id = saved["user_id"]
-
-    try:
-        user = db.query(User).filter(User.id == uuid.UUID(str(user_id))).first()
-    except Exception:
-        user = db.query(User).filter(User.id == user_id).first()
-
-    if not user or not user.is_active:
-        raise _auth_fail("User account is inactive or not found.")
-
-    tid = str(user.tenant_id)
-    access_token = create_access_token(
-        data={
-            "sub": str(user.id),
-            "user_id": str(user.id),
-            "role": user.role,
-            "tenant_id": tid,
-            "email": user.email,
-            "auth_method": "passkey",
-        }
-    )
-    refresh_token = create_refresh_token(
-        data={
-            "sub": str(user.id),
-            "user_id": str(user.id),
-            "role": user.role,
-            "tenant_id": tid,
-        }
-    )
-    _record_refresh_session(db, refresh_token, str(user.id), tid, user.role)
+    """
+    Fail-closed security guard:
+    Passwordless WebAuthn login requires full FIDO2 COSE/CBOR cryptographic signature
+    verification against persisted public keys (`user_webauthn_credentials`).
+    Disabled cleanly until FIDO2 verification dependency is provisioned.
+    """
     _no_store(response)
-
-    db.add(AuditLog(
-        tenant_id=tid,
-        actor_id=str(user.id),
-        action_type="auth.passkey_login_success",
-        target_entity=f"User {user.id}",
-        event_payload={"credential_id": payload.credential_id},
-        risk_level="Low",
-    ))
-    db.commit()
-
-    return {
-        "access_token": access_token,
-        "refresh_token": refresh_token,
-        "token_type": "bearer",
-        "user": {
-            "id": str(user.id),
-            "email": user.email,
-            "role": user.role,
-            "tenant_id": tid,
-        },
-    }
+    raise HTTPException(
+        status_code=status.HTTP_501_NOT_IMPLEMENTED,
+        detail="Passkey login is temporarily disabled pending full WebAuthn cryptographic verification.",
+    )
 
 
 @router.get("/mfa/status", status_code=status.HTTP_200_OK)
@@ -2406,15 +2390,25 @@ def request_email_verification(
 @router.post("/email-verification/verify", status_code=status.HTTP_200_OK)
 def verify_email_code(
     payload: EmailVerifyRequest,
+    request: Request,
     response: Response,
     db: Session = Depends(get_db),
     claims: dict = Depends(get_current_user_claims),
 ):
-    """Verifies OTP code or token and marks email verified."""
+    """Verifies OTP code or token strictly scoped to authenticated user_id + tenant_id."""
     user_id = str(claims.get("user_id") or claims.get("sub"))
+    tenant_id = str(claims.get("tenant_id") or "")
+    ip_key, id_key = _guard(request, "email_verify", user_id)
+    try:
+        user_uuid = uuid.UUID(user_id)
+    except Exception:
+        user_uuid = user_id
+
     now = datetime.now(timezone.utc)
 
     query = db.query(EmailVerificationToken).filter(
+        EmailVerificationToken.user_id == user_uuid,
+        EmailVerificationToken.tenant_id == tenant_id,
         EmailVerificationToken.is_consumed == False,
         EmailVerificationToken.expires_at > now,
     )
@@ -2429,8 +2423,10 @@ def verify_email_code(
 
     record = query.first()
     if not record:
+        _failed(request, "email_verify", ip_key, id_key, user_id)
         raise HTTPException(status_code=400, detail="Invalid or expired verification code.")
 
+    _limiter.reset(id_key)
     record.is_consumed = True
     record.consumed_at = now
 

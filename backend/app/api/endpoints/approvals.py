@@ -17,7 +17,8 @@ router = APIRouter()
 @router.get("/", response_model=List[ApprovalTaskResponse])
 def get_pending_tasks(
     db: Session = Depends(get_db),
-    tenant_id: str = Depends(get_current_tenant_id)
+    tenant_id: str = Depends(get_current_tenant_id),
+    _=Depends(require_roles(["admin", "superadmin", "teacher"])),
 ):
     """Retrieves all pending AI action tasks awaiting admin review."""
     return db.query(ApprovalTask).filter(

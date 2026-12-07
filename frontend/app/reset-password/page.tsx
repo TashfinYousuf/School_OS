@@ -6,6 +6,7 @@ import Link from "next/link";
 import { useSearchParams } from "next/navigation";
 import { Lock, ArrowRight, CheckCircle2, AlertCircle, Loader2, ShieldCheck } from "lucide-react";
 import { useInstitution } from "@/lib/institution";
+import { resolveApiUrl } from "@/lib/api-client";
 
 function ResetPasswordForm() {
   const searchParams = useSearchParams();
@@ -37,8 +38,7 @@ function ResetPasswordForm() {
 
     setLoading(true);
     try {
-      const apiBase = (process.env.NEXT_PUBLIC_API_URL || "http://localhost:8000").replace(/\/$/, "");
-      const res = await fetch(`${apiBase}/api/v1/auth/reset-password`, {
+      const res = await fetch(resolveApiUrl("/api/v1/auth/reset-password"), {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({

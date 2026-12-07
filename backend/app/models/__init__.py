@@ -19,6 +19,7 @@ from app.models.finance import FeePayment, Invoice, InvoiceLineItem, InvoiceStat
 from app.models.live_exam import LiveExam, ExamSubmission
 from app.models.notice import Notice
 from app.models.notification import PushSubscriptionRecord, NotificationOutbox
+from app.models.domain import TenantDomain
 from app.models.question_paper import QuestionPaper
 from app.models.result import StudentResult
 from app.models.subscription import InstitutionSubscription, TenantSubscription
@@ -47,6 +48,19 @@ from app.models.admission import AdmissionApplication, AdmissionSession, Admissi
 from app.models.notice import NoticeAcknowledgement
 from app.models.curriculum import CurriculumChunk, CurriculumDocument
 from app.models.learning import StudySession, StudyFlashcard, PracticeAttempt, AIConversation, AIMessage
+from app.models.website import (
+    WebsiteConfig,
+    WebsiteContentRevision,
+    WebsiteGalleryAlbum,
+    WebsiteGalleryItem,
+    AdmissionLead,
+    WebsiteSyncEvent,
+    WebsiteFeeStructure,
+    SchoolEvent,
+    MarksDistribution,
+    WebsiteExamSchedule,
+    WebsiteLeadershipMember,
+)
 
 __all__ = [
     "Base",
@@ -116,6 +130,7 @@ __all__ = [
     "UserWebAuthnCredential",
     "UploadedAsset",
     "NotificationOutbox",
+    "TenantDomain",
     "AdmissionApplication",
     "AdmissionSession",
     "AdmissionReceipt",
@@ -125,5 +140,16 @@ __all__ = [
     "PracticeAttempt",
     "AIConversation",
     "AIMessage",
+    "WebsiteConfig",
+    "WebsiteContentRevision",
+    "WebsiteGalleryAlbum",
+    "WebsiteGalleryItem",
+    "AdmissionLead",
+    "WebsiteSyncEvent",
+    "WebsiteFeeStructure",
+    "SchoolEvent",
+    "MarksDistribution",
+    "WebsiteExamSchedule",
+    "WebsiteLeadershipMember",
 ]
 

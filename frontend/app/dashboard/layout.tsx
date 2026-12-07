@@ -20,6 +20,7 @@ import {
 import RoleRouteGuard from "@/components/RoleRouteGuard";
 import OfflineBanner from "@/components/OfflineBanner";
 import ThemeToggle from "@/components/ThemeToggle";
+import { normalizeRole } from "@/lib/permissions";
 
 interface NavItem {
   name: string;
@@ -70,7 +71,7 @@ function DashboardLayoutContent({ children }: { children: React.ReactNode }) {
       return;
     }
 
-    const role = (localStorage.getItem("user_role") || "admin").toLowerCase();
+    const role = normalizeRole(localStorage.getItem("user_role") || "admin") || "admin";
     const name = localStorage.getItem("user_name") || "Principal Admin";
     queueMicrotask(() => {
       setMounted(true);
@@ -115,8 +116,9 @@ function DashboardLayoutContent({ children }: { children: React.ReactNode }) {
           ]
         },
         {
-          title: language === "EN" ? "Accounts & Faculty" : "হিসাব ও ফ্যাকাল্টি",
+          title: language === "EN" ? "Accounts & Website" : "হিসাব ও ওয়েবসাইট",
           items: [
+            { name: language === "EN" ? "Website & CMS" : "প্রতিষ্ঠানের ওয়েবসাইট", href: "/dashboard/website", icon: Globe },
             { name: language === "EN" ? "Payment Ledger" : "ফি ও ক্যাশ লেজার", href: "/dashboard/finance", icon: Wallet },
             { name: language === "EN" ? "Faculty Panel" : "ফ্যাকাল্টি পরিষদ", href: "/dashboard/teachers", icon: GraduationCap },
             { name: language === "EN" ? "Action Center" : "অ্যাকশন সেন্টার", href: "/dashboard/approvals", icon: ShieldCheck },
@@ -133,9 +135,37 @@ function DashboardLayoutContent({ children }: { children: React.ReactNode }) {
           items: [
             { name: language === "EN" ? "Platform Console" : "প্ল্যাটফর্ম কনসোল", href: "/dashboard/platform", icon: Building2 },
             { name: language === "EN" ? "Tenant Registry" : "স্কুল ও একাডেমি তালিকা", href: "/dashboard/platform#tenants", icon: School },
+            { name: language === "EN" ? "Website & CMS" : "প্রতিষ্ঠানের ওয়েবসাইট", href: "/dashboard/website", icon: Globe },
             { name: language === "EN" ? "Payment Claims" : "পেমেন্ট অনুমোদন কিউ", href: "/dashboard/platform#payments", icon: Wallet },
             { name: language === "EN" ? "Action Center" : "অ্যাকশন সেন্টার", href: "/dashboard/approvals", icon: ShieldCheck },
           ]
+        },
+      ];
+    }
+
+    if (
+      userRole === "content_manager" ||
+      userRole === "admission_officer" ||
+      userRole === "academic_coordinator" ||
+      userRole === "auditor"
+    ) {
+      return [
+        {
+          title: language === "EN" ? "Website & Institution" : "ওয়েবসাইট ও প্রতিষ্ঠান",
+          items: [
+            { name: language === "EN" ? "Overview" : "ওভারভিউ", href: "/dashboard", icon: LayoutDashboard },
+            { name: language === "EN" ? "Website & CMS" : "প্রতিষ্ঠানের ওয়েবসাইট", href: "/dashboard/website", icon: Globe },
+            { name: language === "EN" ? "Notices" : "বিজ্ঞপ্তি", href: "/dashboard/notices", icon: School },
+            ...(userRole === "admission_officer"
+              ? [{ name: language === "EN" ? "Admissions" : "ভর্তি কার্যক্রম", href: "/dashboard/admissions", icon: UserPlus }]
+              : []),
+            ...(userRole === "academic_coordinator"
+              ? [
+                  { name: language === "EN" ? "Curriculum" : "পাঠ্যক্রম ও রুটিন", href: "/dashboard/academic", icon: BookOpen },
+                  { name: language === "EN" ? "Educators" : "শিক্ষকবৃন্দ", href: "/dashboard/teachers", icon: GraduationCap },
+                ]
+              : []),
+          ],
         },
       ];
     }
@@ -196,6 +226,20 @@ function DashboardLayoutContent({ children }: { children: React.ReactNode }) {
       ];
     }
 
+    if (userRole === "finance_officer" || userRole === "accountant") {
+      return [
+        {
+          title: language === "EN" ? "Finance & Operations" : "অর্থ ও হিসাব",
+          items: [
+            { name: language === "EN" ? "Overview" : "ওভারভিউ", href: "/dashboard", icon: LayoutDashboard },
+            { name: language === "EN" ? "Fee Ledger & Reports" : "ফি ও হিসাব খাতা", href: "/dashboard/finance", icon: Wallet },
+            { name: language === "EN" ? "Admissions Fees" : "ভর্তি কার্যক্রম", href: "/dashboard/admissions", icon: UserPlus },
+            { name: language === "EN" ? "Notices" : "বিজ্ঞপ্তি", href: "/dashboard/notices", icon: School },
+          ],
+        },
+      ];
+    }
+
     // Default: School Admin (Full Access)
     return [
       {
@@ -213,6 +257,7 @@ function DashboardLayoutContent({ children }: { children: React.ReactNode }) {
       {
         title: language === "EN" ? "Institution & Staff" : "প্রতিষ্ঠান ও শিক্ষক",
         items: [
+          { name: language === "EN" ? "Website & CMS" : "প্রতিষ্ঠানের ওয়েবসাইট", href: "/dashboard/website", icon: Globe },
           { name: language === "EN" ? "Admissions" : "ভর্তি কার্যক্রম", href: "/dashboard/admissions", icon: UserPlus },
           { name: language === "EN" ? "Educators" : "শিক্ষকবৃন্দ", href: "/dashboard/teachers", icon: GraduationCap },
           { name: language === "EN" ? "Curriculum" : "পাঠ্যক্রম ও রুটিন", href: "/dashboard/academic", icon: BookOpen },
@@ -273,8 +318,12 @@ function DashboardLayoutContent({ children }: { children: React.ReactNode }) {
         "/dashboard/helpdesk",
         "/dashboard/profile",
       ],
-      finance_officer: ["/dashboard", "/dashboard/finance", "/dashboard/profile"],
-      accountant: ["/dashboard", "/dashboard/finance", "/dashboard/profile"],
+      finance_officer: ["/dashboard", "/dashboard/finance", "/dashboard/admissions", "/dashboard/notices", "/dashboard/profile"],
+      accountant: ["/dashboard", "/dashboard/finance", "/dashboard/admissions", "/dashboard/notices", "/dashboard/profile"],
+      content_manager: ["/dashboard", "/dashboard/website", "/dashboard/notices", "/dashboard/profile"],
+      admission_officer: ["/dashboard", "/dashboard/admissions", "/dashboard/website", "/dashboard/notices", "/dashboard/profile"],
+      academic_coordinator: ["/dashboard", "/dashboard/academic", "/dashboard/teachers", "/dashboard/notices", "/dashboard/website", "/dashboard/profile"],
+      auditor: ["/dashboard", "/dashboard/website", "/dashboard/notices", "/dashboard/profile"],
     };
 
     const allowedList = allowedPrefixesByRole[userRole] || ["/dashboard"];

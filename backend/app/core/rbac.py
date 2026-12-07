@@ -76,6 +76,13 @@ class Permission:
     WORKSPACES_MANAGE = "workspaces.manage"
     AUDIT_READ = "audit.read"
 
+    # Institutional Website CMS & Admission Lead CRM
+    WEBSITE_READ = "website.read"
+    WEBSITE_MANAGE = "website.manage"
+    WEBSITE_PUBLISH = "website.publish"
+    ADMISSIONS_LEADS_READ = "admissions.leads.read"
+    ADMISSIONS_LEADS_MANAGE = "admissions.leads.manage"
+
     # Platform Administration (Superadmin only)
     PLATFORM_MANAGE = "platform.manage"
 
@@ -83,6 +90,10 @@ class Permission:
 class RoleEnum(str, enum.Enum):
     SUPERADMIN = "superadmin"
     ADMIN = "admin"
+    CONTENT_MANAGER = "content_manager"
+    ADMISSION_OFFICER = "admission_officer"
+    ACADEMIC_COORDINATOR = "academic_coordinator"
+    AUDITOR = "auditor"
     FINANCE_OFFICER = "finance_officer"
     ACCOUNTANT = "accountant"
     TEACHER = "teacher"
@@ -106,6 +117,11 @@ ROLE_PERMISSIONS: Dict[str, Set[str]] = {
         Permission.FINANCE_SUMMARY_READ,
         Permission.FINANCE_REPORTS_READ,
         Permission.NOTICES_READ,
+        Permission.WEBSITE_READ,
+        Permission.WEBSITE_MANAGE,
+        Permission.WEBSITE_PUBLISH,
+        Permission.ADMISSIONS_LEADS_READ,
+        Permission.ADMISSIONS_LEADS_MANAGE,
     },
     RoleEnum.ADMIN.value: {
         # Institution Admin possesses full operational authority within tenant
@@ -146,6 +162,40 @@ ROLE_PERMISSIONS: Dict[str, Set[str]] = {
         Permission.ROLES_MANAGE,
         Permission.WORKSPACES_MANAGE,
         Permission.AUDIT_READ,
+        Permission.WEBSITE_READ,
+        Permission.WEBSITE_MANAGE,
+        Permission.WEBSITE_PUBLISH,
+        Permission.ADMISSIONS_LEADS_READ,
+        Permission.ADMISSIONS_LEADS_MANAGE,
+    },
+    RoleEnum.CONTENT_MANAGER.value: {
+        Permission.WEBSITE_READ,
+        Permission.WEBSITE_MANAGE,
+        Permission.NOTICES_READ,
+        Permission.NOTICES_CREATE,
+        Permission.ACADEMIC_READ,
+        Permission.TEACHERS_READ,
+    },
+    RoleEnum.ADMISSION_OFFICER.value: {
+        Permission.ADMISSIONS_LEADS_READ,
+        Permission.ADMISSIONS_LEADS_MANAGE,
+        Permission.WEBSITE_READ,
+        Permission.NOTICES_READ,
+        Permission.STUDENTS_READ,
+    },
+    RoleEnum.ACADEMIC_COORDINATOR.value: {
+        Permission.ACADEMIC_READ,
+        Permission.ACADEMIC_MANAGE,
+        Permission.TEACHERS_READ,
+        Permission.NOTICES_READ,
+        Permission.NOTICES_CREATE,
+        Permission.WEBSITE_READ,
+    },
+    RoleEnum.AUDITOR.value: {
+        Permission.AUDIT_READ,
+        Permission.WEBSITE_READ,
+        Permission.ADMISSIONS_LEADS_READ,
+        Permission.NOTICES_READ,
     },
     RoleEnum.FINANCE_OFFICER.value: {
         # Financial ledger, collection, invoices, reports, and initiation

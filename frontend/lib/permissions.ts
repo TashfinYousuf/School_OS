@@ -66,6 +66,13 @@ export const Permission = {
   WORKSPACES_MANAGE: "workspaces.manage",
   AUDIT_READ: "audit.read",
 
+  // Institutional Website CMS & Admission Lead CRM
+  WEBSITE_READ: "website.read",
+  WEBSITE_MANAGE: "website.manage",
+  WEBSITE_PUBLISH: "website.publish",
+  ADMISSIONS_LEADS_READ: "admissions.leads.read",
+  ADMISSIONS_LEADS_MANAGE: "admissions.leads.manage",
+
   // Platform Administration (Superadmin only)
   PLATFORM_MANAGE: "platform.manage",
 } as const;
@@ -75,6 +82,10 @@ export type PermissionKey = typeof Permission[keyof typeof Permission];
 export const RoleEnum = {
   SUPERADMIN: "superadmin",
   ADMIN: "admin",
+  CONTENT_MANAGER: "content_manager",
+  ADMISSION_OFFICER: "admission_officer",
+  ACADEMIC_COORDINATOR: "academic_coordinator",
+  AUDITOR: "auditor",
   FINANCE_OFFICER: "finance_officer",
   ACCOUNTANT: "accountant",
   TEACHER: "teacher",

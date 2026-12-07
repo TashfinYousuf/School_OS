@@ -368,7 +368,13 @@ def track_admission_status(
         AdmissionApplication.application_number == application_number.strip().upper(),
     )
     if phone:
-        query = query.filter(AdmissionApplication.guardian_phone.ilike(f"%{phone.strip()}%"))
+        clean_digits = "".join(ch for ch in phone if ch.isdigit())
+        if len(clean_digits) < 6:
+            raise HTTPException(
+                status_code=status.HTTP_400_BAD_REQUEST,
+                detail="Please enter at least the last 6 digits of the guardian phone number.",
+            )
+        query = query.filter(AdmissionApplication.guardian_phone == phone.strip())
 
     app = query.first()
     if not app:
@@ -414,11 +420,12 @@ def list_admission_applications(
     limit_val = limit if isinstance(limit, int) else 50
 
     # Enforce teacher class-scoping
-    user_roles = claims.get("roles", [])
-    if "teacher" in user_roles and "admin" not in user_roles and "superadmin" not in user_roles:
+    user_role = str(claims.get("role") or "").lower()
+    user_roles = [str(r).lower() for r in (claims.get("roles") or [])]
+    if user_role == "teacher" or ("teacher" in user_roles and "admin" not in user_roles and "superadmin" not in user_roles):
         teacher = db.query(Teacher).filter(
             Teacher.tenant_id == _ensure_uuid(tid),
-            Teacher.user_id == _ensure_uuid(claims.get("user_id")),
+            Teacher.user_id == _ensure_uuid(claims.get("user_id") or claims.get("sub")),
         ).first()
         if teacher and teacher.assigned_class:
             query = query.filter(AdmissionApplication.class_name == teacher.assigned_class)
@@ -469,11 +476,12 @@ def get_admission_application(
         )
 
     # Teacher class isolation check
-    user_roles = claims.get("roles", [])
-    if "teacher" in user_roles and "admin" not in user_roles and "superadmin" not in user_roles:
+    user_role = str(claims.get("role") or "").lower()
+    user_roles = [str(r).lower() for r in (claims.get("roles") or [])]
+    if user_role == "teacher" or ("teacher" in user_roles and "admin" not in user_roles and "superadmin" not in user_roles):
         teacher = db.query(Teacher).filter(
             Teacher.tenant_id == _ensure_uuid(tid),
-            Teacher.user_id == _ensure_uuid(claims.get("user_id")),
+            Teacher.user_id == _ensure_uuid(claims.get("user_id") or claims.get("sub")),
         ).first()
         if teacher and teacher.assigned_class and app.class_name != teacher.assigned_class:
             raise HTTPException(
@@ -505,11 +513,12 @@ def review_admission_application(
         raise HTTPException(status_code=404, detail="Admission application not found.")
 
     # Teacher class isolation check
-    user_roles = claims.get("roles", [])
-    if "teacher" in user_roles and "admin" not in user_roles and "superadmin" not in user_roles:
+    user_role = str(claims.get("role") or "").lower()
+    user_roles = [str(r).lower() for r in (claims.get("roles") or [])]
+    if user_role == "teacher" or ("teacher" in user_roles and "admin" not in user_roles and "superadmin" not in user_roles):
         teacher = db.query(Teacher).filter(
             Teacher.tenant_id == _ensure_uuid(tid),
-            Teacher.user_id == _ensure_uuid(claims.get("user_id")),
+            Teacher.user_id == _ensure_uuid(claims.get("user_id") or claims.get("sub")),
         ).first()
         if teacher and teacher.assigned_class and app.class_name != teacher.assigned_class:
             raise HTTPException(status_code=403, detail="Unauthorized to review applications outside your assigned class.")
@@ -670,11 +679,12 @@ def submit_entrance_exam_score(
         raise HTTPException(status_code=404, detail="Admission application not found.")
 
     # Teacher class isolation check
-    user_roles = claims.get("roles", [])
-    if "teacher" in user_roles and "admin" not in user_roles and "superadmin" not in user_roles:
+    user_role = str(claims.get("role") or "").lower()
+    user_roles = [str(r).lower() for r in (claims.get("roles") or [])]
+    if user_role == "teacher" or ("teacher" in user_roles and "admin" not in user_roles and "superadmin" not in user_roles):
         teacher = db.query(Teacher).filter(
             Teacher.tenant_id == _ensure_uuid(tid),
-            Teacher.user_id == _ensure_uuid(claims.get("user_id")),
+            Teacher.user_id == _ensure_uuid(claims.get("user_id") or claims.get("sub")),
         ).first()
         if teacher and teacher.assigned_class and app.class_name != teacher.assigned_class:
             raise HTTPException(status_code=403, detail="Teachers can only enter exam marks for their assigned class.")
@@ -772,6 +782,7 @@ def initiate_admission_payment(
     fee_category: str = Query("APPLICATION_FEE", pattern="^(APPLICATION_FEE|FINAL_ADMISSION_FEE)$"),
     db: Session = Depends(get_db),
     tenant_id: str = Depends(get_current_tenant_id),
+    _=Depends(require_roles(["admin", "superadmin", "finance_officer", "accountant"])),
 ):
     """
     Calculates server-side payable fee snapshot. Guarantees no client-tampered prices.
@@ -815,6 +826,7 @@ def submit_manual_payment(
     payload: AdmissionManualPaymentSubmitPayload,
     db: Session = Depends(get_db),
     tenant_id: str = Depends(get_current_tenant_id),
+    _=Depends(require_roles(["admin", "superadmin", "finance_officer", "accountant"])),
 ):
     """
     Applicant or counter cashier submits manual payment evidence for verification.
@@ -956,6 +968,7 @@ def get_admission_receipt(
     fee_category: Optional[str] = Query(None),
     db: Session = Depends(get_db),
     tenant_id: str = Depends(get_current_tenant_id),
+    _=Depends(require_roles(["admin", "superadmin", "finance_officer", "accountant"])),
 ):
     """
     Retrieves the official anti-fraud receipt for an admission application.

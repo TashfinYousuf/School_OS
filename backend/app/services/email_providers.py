@@ -44,6 +44,8 @@ APPROVED_SENDER_EMAILS = frozenset({
     "billing@educationosbd.com",
     "noreply@educationosbd.com",
     "offers@educationosbd.com",
+    "support@educationosbd.com",
+    "admin@educationosbd.com",
 })
 SYNTHETIC_TLDS = (".internal", ".local", ".invalid", ".localhost", ".example")
 MAX_TOTAL_ATTACHMENT_BYTES = 10 * 1024 * 1024  # 10 MB safety cap (Resend cap is 40MB)
@@ -138,6 +140,17 @@ def resolve_sender_for_category(category: EmailCategory) -> str:
         ),
     }
     return mapping.get(category, mapping[EmailCategory.TRANSACTIONAL]).strip()
+
+
+def resolve_reply_to_for_category(category: EmailCategory) -> str:
+    """Resolves the appropriate Reply-To inbox for each email category."""
+    mapping = {
+        EmailCategory.SECURITY: "security@educationosbd.com",
+        EmailCategory.BILLING: "billing@educationosbd.com",
+        EmailCategory.TRANSACTIONAL: "support@educationosbd.com",
+        EmailCategory.PROMOTIONAL: "support@educationosbd.com",
+    }
+    return mapping.get(category, "support@educationosbd.com")
 
 
 def validate_sender_identity(from_header: str, allow_legacy_smtp: bool = False) -> str:

@@ -258,8 +258,8 @@ def get_finance_ledger(
         s_term = f"%{search.strip()}%"
         query = query.outerjoin(Student, FeePayment.student_id == Student.id).filter(
             or_(
-                FeePayment.transaction_id.ilike(s_term),
-                FeePayment.receipt_no.ilike(s_term),
+                FeePayment.provider_transaction_id.ilike(s_term),
+                FeePayment.receipt_number.ilike(s_term),
                 FeePayment.notes.ilike(s_term),
                 Student.first_name.ilike(s_term),
                 Student.last_name.ilike(s_term),
@@ -584,7 +584,7 @@ def get_portal_fee_summary(
     tid_str = str(tenant_id)
     role = (current_user.role or claims.get("role") or "").lower()
 
-    if role not in ["superadmin", "admin", "finance_officer", "accountant", "teacher", "guardian", "student"]:
+    if role not in ["superadmin", "admin", "finance_officer", "accountant", "guardian", "student"]:
         raise HTTPException(status_code=status.HTTP_403_FORBIDDEN, detail="Access denied.")
 
     target_student = None
@@ -1310,7 +1310,7 @@ def get_payment_receipt_record(
     claims: dict = Depends(get_current_user_claims),
 ):
     user_role = (claims.get("role") or "").lower()
-    if user_role not in ("admin", "superadmin", "teacher", "finance_officer", "accountant", "guardian", "student"):
+    if user_role not in ("admin", "superadmin", "finance_officer", "accountant", "guardian", "student"):
         raise HTTPException(status_code=403, detail="Forbidden: Insufficient permissions to view receipt.")
 
     payment = security_guard.get_or_404_tenant_resource(

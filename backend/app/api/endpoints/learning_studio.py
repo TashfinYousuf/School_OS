@@ -531,6 +531,30 @@ UPLOAD_DIR = os.path.join(os.path.abspath(os.path.dirname(__file__)), "..", ".."
 os.makedirs(UPLOAD_DIR, exist_ok=True)
 
 
+MAX_ATTACHMENT_BYTES = 10 * 1024 * 1024
+ALLOWED_ATTACHMENT_EXTS = {".jpg", ".jpeg", ".png", ".webp", ".gif", ".pdf", ".txt"}
+
+
+def _validate_attachment_magic(ext: str, content: bytes) -> bool:
+    if ext == ".pdf":
+        return content.startswith(b"%PDF-")
+    if ext in {".jpg", ".jpeg"}:
+        return content.startswith(b"\xff\xd8\xff")
+    if ext == ".png":
+        return content.startswith(b"\x89PNG\r\n\x1a\n")
+    if ext == ".gif":
+        return content.startswith(b"GIF87a") or content.startswith(b"GIF89a")
+    if ext == ".webp":
+        return content.startswith(b"RIFF") and b"WEBP" in content[:16]
+    if ext == ".txt":
+        try:
+            content.decode("utf-8")
+            return True
+        except UnicodeDecodeError:
+            return False
+    return False
+
+
 @router.post("/upload-attachment", response_model=UploadAttachmentOut)
 async def upload_attachment(
     file: UploadFile = File(...),
@@ -538,9 +562,25 @@ async def upload_attachment(
     claims: dict = Depends(require_roles(["student", "teacher", "admin"])),
 ):
     ext = os.path.splitext(file.filename or "")[1].lower()
-    allowed_exts = {".jpg", ".jpeg", ".png", ".webp", ".gif", ".pdf", ".txt"}
-    if ext not in allowed_exts:
-        ext = ".png"
+    if ext not in ALLOWED_ATTACHMENT_EXTS:
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail="Unsupported file type. Allowed: .jpg, .jpeg, .png, .webp, .gif, .pdf, .txt.",
+        )
+
+    content = await file.read(MAX_ATTACHMENT_BYTES + 1)
+    if not content:
+        raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail="Uploaded file is empty.")
+    if len(content) > MAX_ATTACHMENT_BYTES:
+        raise HTTPException(
+            status_code=status.HTTP_413_REQUEST_ENTITY_TOO_LARGE,
+            detail="Attachment exceeds 10 MB maximum file size.",
+        )
+    if not _validate_attachment_magic(ext, content):
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail="File content does not match its declared extension.",
+        )
 
     safe_id = uuid.uuid4().hex[:16]
     clean_filename = f"{safe_id}{ext}"
@@ -549,7 +589,7 @@ async def upload_attachment(
     target_path = os.path.join(tenant_dir, clean_filename)
 
     with open(target_path, "wb") as buffer:
-        shutil.copyfileobj(file.file, buffer)
+        buffer.write(content)
 
     att_type = "image" if ext in {".jpg", ".jpeg", ".png", ".webp", ".gif"} else ("pdf" if ext == ".pdf" else "document")
 

@@ -1,0 +1,132 @@
+// frontend/proxy.ts
+import { NextResponse, type NextRequest } from "next/server";
+import {
+  evaluateDomainRoutingDecision,
+  isPlatformControlHost,
+  normalizeRequestHostname,
+  resolvePublicDomain,
+} from "@/lib/tenant-domain";
+
+const SKIP_PREFIXES = [
+  "/_next",
+  "/api",
+  "/icons",
+  "/images",
+  "/manifest.json",
+  "/sw.js",
+  "/favicon.ico",
+  "/domain-not-found",
+];
+
+function shouldSkipPath(pathname: string): boolean {
+  if (pathname === "/sitemap.xml" || pathname === "/robots.txt") {
+    return false;
+  }
+  if (SKIP_PREFIXES.some((p) => pathname === p || pathname.startsWith(`${p}/`))) {
+    return true;
+  }
+  return /\.[a-zA-Z0-9]{2,6}$/.test(pathname);
+}
+
+export async function proxy(request: NextRequest) {
+  const { pathname, search } = request.nextUrl;
+  if (shouldSkipPath(pathname)) {
+    return NextResponse.next();
+  }
+
+  const rawHost =
+    request.headers.get("x-forwarded-host") ||
+    request.headers.get("host") ||
+    request.nextUrl.hostname;
+  const hostname = normalizeRequestHostname(rawHost);
+
+  const previewToken = request.nextUrl.searchParams.get("preview_token");
+
+  // Platform root / control hostnames (www.educationosbd.com, educationosbd.com, *.vercel.app, localhost)
+  if (!hostname || isPlatformControlHost(hostname)) {
+    if (previewToken) {
+      const reqHeaders = new Headers(request.headers);
+      reqHeaders.set("x-educationos-preview-token", previewToken);
+      return NextResponse.next({ request: { headers: reqHeaders } });
+    }
+    return NextResponse.next();
+  }
+
+  const lookup = await resolvePublicDomain(hostname, 4000);
+
+  // Unknown or unverified custom domain / unknown *.educationosbd.com subdomain -> safe 404
+  if (lookup.status === 404 || (lookup.ok && !lookup.data?.found)) {
+    const notFoundUrl = request.nextUrl.clone();
+    notFoundUrl.pathname = "/domain-not-found";
+    const res = NextResponse.rewrite(notFoundUrl, { status: 404 });
+    res.headers.set("Cache-Control", "no-store");
+    res.headers.set("Vary", "Host, X-Forwarded-Host");
+    return res;
+  }
+
+  // Backend temporarily waking from idle: allow /login and /portal client-side wake retry rather than false 404
+  if (!lookup.ok || !lookup.data) {
+    return NextResponse.next();
+  }
+
+  const resolved = lookup.data;
+  const decision = evaluateDomainRoutingDecision(
+    hostname,
+    pathname,
+    search,
+    resolved,
+    Boolean(previewToken)
+  );
+
+  if (decision.action === "redirect" && decision.targetUrl) {
+    return NextResponse.redirect(new URL(decision.targetUrl), decision.statusCode || 308);
+  }
+
+  // Forward verified public branding & canonical SEO metadata via request headers (never used for auth!)
+  const requestHeaders = new Headers(request.headers);
+  if (resolved.tenant_id) requestHeaders.set("x-educationos-tenant-id", resolved.tenant_id);
+  if (resolved.school_name) requestHeaders.set("x-educationos-school-name", resolved.school_name);
+  if (resolved.website_slug) requestHeaders.set("x-educationos-website-slug", resolved.website_slug);
+  if (previewToken) requestHeaders.set("x-educationos-preview-token", previewToken);
+  requestHeaders.set("x-educationos-hostname", hostname);
+  requestHeaders.set("x-educationos-canonical-host", decision.canonicalHost);
+  requestHeaders.set("x-educationos-prevent-indexing", decision.preventIndexing ? "1" : "0");
+  requestHeaders.set("x-educationos-base-path", "");
+
+  if (decision.action === "redirect_admin_login") {
+    const loginUrl = request.nextUrl.clone();
+    loginUrl.pathname = "/login";
+    loginUrl.searchParams.set("tab", "staff");
+    loginUrl.searchParams.set("host", hostname);
+    return NextResponse.redirect(loginUrl, 307);
+  }
+
+  if (decision.action === "rewrite_site" && decision.rewritePath) {
+    const siteUrl = request.nextUrl.clone();
+    siteUrl.pathname = decision.rewritePath;
+    const res = NextResponse.rewrite(siteUrl, { request: { headers: requestHeaders } });
+    res.headers.set("Vary", "Host, X-Forwarded-Host");
+    res.headers.set("Link", `<https://${decision.canonicalHost}${pathname}>; rel="canonical"`);
+    if (decision.preventIndexing) {
+      res.headers.set("X-Robots-Tag", "noindex, follow");
+    }
+    return res;
+  }
+
+  if (decision.action === "rewrite_portal") {
+    const portalUrl = request.nextUrl.clone();
+    portalUrl.pathname = "/portal";
+    portalUrl.searchParams.set("host", hostname);
+    const res = NextResponse.rewrite(portalUrl, { request: { headers: requestHeaders } });
+    res.headers.set("Vary", "Host, X-Forwarded-Host");
+    return res;
+  }
+
+  const res = NextResponse.next({ request: { headers: requestHeaders } });
+  res.headers.set("Vary", "Host, X-Forwarded-Host");
+  return res;
+}
+
+export const config = {
+  matcher: ["/((?!_next/static|_next/image|favicon.ico).*)"],
+};

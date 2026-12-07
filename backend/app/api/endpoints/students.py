@@ -485,11 +485,11 @@ def update_student(
     if diff:
         audit_log = AuditLog(
             tenant_id=str(tenant_id),
-            user_id=str(current_user.id) if current_user else None,
-            action="UPDATE_STUDENT",
-            entity="Student",
-            entity_id=str(student.id),
-            details={"diff": diff}
+            actor_id=str(current_user.id) if current_user else "admin",
+            action_type="UPDATE_STUDENT",
+            target_entity=f"Student {student.id}",
+            event_payload={"student_id": str(student.id), "diff": diff},
+            risk_level="Low",
         )
         db.add(audit_log)
 
@@ -529,11 +529,11 @@ def update_my_student_profile(
     if diff:
         audit_log = AuditLog(
             tenant_id=str(tenant_id),
-            user_id=str(current_user.id),
-            action="STUDENT_SELF_UPDATE",
-            entity="Student",
-            entity_id=str(student.id),
-            details={"diff": diff}
+            actor_id=str(current_user.id),
+            action_type="STUDENT_SELF_UPDATE",
+            target_entity=f"Student {student.id}",
+            event_payload={"student_id": str(student.id), "diff": diff},
+            risk_level="Low",
         )
         db.add(audit_log)
         db.commit()

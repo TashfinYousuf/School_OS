@@ -37,6 +37,9 @@ CATEGORY_MAX_SIZES: Dict[str, int] = {
     "avatars": 5 * 1024 * 1024,          # 5MB
     "receipts": 5 * 1024 * 1024,         # 5MB
     "exports": 30 * 1024 * 1024,         # 30MB
+    "website_media": 10 * 1024 * 1024,   # 10MB
+    "website_gallery": 10 * 1024 * 1024, # 10MB
+    "website_logo": 5 * 1024 * 1024,     # 5MB
     "general": 10 * 1024 * 1024,         # 10MB default
 }
 
@@ -45,6 +48,7 @@ MAGIC_BYTE_SIGNATURES: Dict[str, list] = {
     "png": [b"\x89PNG\r\n\x1a\n"],
     "jpg": [b"\xff\xd8\xff"],
     "jpeg": [b"\xff\xd8\xff"],
+    "webp": [b"RIFF"],
     "docx": [b"PK\x03\x04"],
     "zip": [b"PK\x03\x04"],
 }

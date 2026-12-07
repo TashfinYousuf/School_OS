@@ -164,7 +164,7 @@ export default function PublicSupportAssistant() {
 
       {/* Chat Window Dialog */}
       {isOpen && (
-        <div className="w-[360px] sm:w-[420px] h-[420px] bg-slate-950 border border-slate-800 rounded-3xl shadow-2xl flex flex-col overflow-hidden animate-in fade-in zoom-in-95">
+        <div className="w-[calc(100vw-2rem)] sm:w-[420px] h-[420px] bg-slate-950 border border-slate-800 rounded-3xl shadow-2xl flex flex-col overflow-hidden animate-in fade-in zoom-in-95">
           {/* Header */}
           <div className="p-4 bg-slate-900 border-b border-slate-800 flex items-center justify-between">
             <div className="flex items-center gap-2.5">

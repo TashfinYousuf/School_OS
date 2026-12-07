@@ -9,10 +9,27 @@ class NoticeBase(BaseModel):
     official_notice: Optional[str] = None
     guardian_sms: Optional[str] = None
     social_copy: Optional[str] = None
+    memo_no: Optional[str] = None
+    category: Optional[str] = "GENERAL"
+    is_public: bool = False
+    is_pinned: bool = False
+    attachment_url: Optional[str] = None
+    scheduled_publish_at: Optional[datetime] = None
+    workflow_status: Optional[str] = None
+    status: Optional[str] = None
     target_audience: str = "ALL"
     target_class: Optional[str] = None
     is_published: bool = True
     expiry_date: Optional[date] = None
+
+    @field_validator("category", mode="before")
+    @classmethod
+    def normalize_category(cls, v: Any) -> str:
+        if not v:
+            return "GENERAL"
+        v_str = str(v).strip().upper()
+        allowed = {"GENERAL", "ADMISSION", "EXAMINATION", "HOLIDAY", "ACADEMIC", "EVENT"}
+        return v_str if v_str in allowed else "GENERAL"
 
     @field_validator("target_audience", mode="before")
     @classmethod

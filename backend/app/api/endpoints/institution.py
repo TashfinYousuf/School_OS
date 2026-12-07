@@ -14,6 +14,7 @@ from app.models.student import Student
 from app.models.guardian import Guardian, GuardianStudentLink, GuardianRelationship
 from app.schemas.institution import InstitutionProfile
 from app.services.institution import DEFAULT_NAME, get_institution_profile, invalidate_institution_cache
+from app.services.website_service import emit_website_sync_event
 
 router = APIRouter()
 
@@ -93,6 +94,14 @@ def update_school_profile(
         if tenant is not None and hasattr(tenant, "school_name"):
             tenant.school_name = data["school_name"]
 
+    emit_website_sync_event(
+        db,
+        tenant_id=tid,
+        event_type="PROFILE_UPDATED",
+        entity_type="SchoolProfile",
+        entity_id=str(profile.id) if getattr(profile, "id", None) else tid,
+        payload={"updated_fields": sorted(list(data.keys()))},
+    )
     db.commit()
     invalidate_institution_cache(tid)            # na korle 60 sec purono nam dekhabe
     return {"message": "Institutional profile updated", "profile": _out(get_institution_profile(db, tid))}

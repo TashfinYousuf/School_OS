@@ -5,6 +5,7 @@ import React, { useState } from "react";
 import Link from "next/link";
 import { Mail, ArrowRight, CheckCircle2, AlertCircle, Loader2, KeyRound } from "lucide-react";
 import { useInstitution } from "@/lib/institution";
+import { resolveApiUrl } from "@/lib/api-client";
 
 export default function ForgotPasswordPage() {
   const { name: institutionName } = useInstitution();
@@ -19,8 +20,7 @@ export default function ForgotPasswordPage() {
     setLoading(true);
 
     try {
-      const apiBase = (process.env.NEXT_PUBLIC_API_URL || "http://localhost:8000").replace(/\/$/, "");
-      const res = await fetch(`${apiBase}/api/v1/auth/forgot-password`, {
+      const res = await fetch(resolveApiUrl("/api/v1/auth/forgot-password"), {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({ email: email.trim() }),

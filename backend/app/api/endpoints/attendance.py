@@ -3,6 +3,7 @@ import uuid
 import datetime
 import logging
 import csv
+import html
 import io
 
 from zoneinfo import ZoneInfo
@@ -885,19 +886,20 @@ def export_attendance_records(
         )
 
     elif format == "html":
+        safe_class_label = html.escape(str(class_name or "All Classes"))
         rows_html = "".join([
-            f"<tr><td>{ev.date.isoformat()}</td><td>{st.admission_number}</td><td>{st.roll_number or '—'}</td>"
-            f"<td>{st.first_name} {st.last_name}</td><td>{ev.class_id or st.class_name}</td>"
-            f"<td class='status-{ev.status.lower()}'><strong>{ev.status}</strong></td>"
-            f"<td>{ev.check_in_time.strftime('%I:%M %p') if ev.check_in_time else '—'}</td>"
-            f"<td>{ev.remarks or '—'}</td></tr>"
+            f"<tr><td>{html.escape(ev.date.isoformat())}</td><td>{html.escape(str(st.admission_number or ''))}</td><td>{html.escape(str(st.roll_number or '—'))}</td>"
+            f"<td>{html.escape(str(st.first_name or ''))} {html.escape(str(st.last_name or ''))}</td><td>{html.escape(str(ev.class_id or st.class_name or ''))}</td>"
+            f"<td class='status-{html.escape(str(ev.status or '').lower())}'><strong>{html.escape(str(ev.status or ''))}</strong></td>"
+            f"<td>{html.escape(ev.check_in_time.strftime('%I:%M %p') if ev.check_in_time else '—')}</td>"
+            f"<td>{html.escape(str(ev.remarks or '—'))}</td></tr>"
             for ev, st in records
         ])
         html_doc = f"""<!DOCTYPE html>
 <html>
 <head>
 <meta charset="utf-8">
-<title>Attendance Report - {class_name or 'All Classes'}</title>
+<title>Attendance Report - {safe_class_label}</title>
 <style>
   body {{ font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, Helvetica, Arial, sans-serif; margin: 30px; font-size: 12px; color: #111; }}
   h1 {{ font-size: 18px; margin-bottom: 4px; }}
@@ -913,7 +915,7 @@ def export_attendance_records(
 </head>
 <body>
   <h1>Institutional Attendance Ledger</h1>
-  <div class="meta">Class: <strong>{class_name or 'All Classes'}</strong> | Generated: {date.today().isoformat()} | Total Records: {len(records)}</div>
+  <div class="meta">Class: <strong>{safe_class_label}</strong> | Generated: {date.today().isoformat()} | Total Records: {len(records)}</div>
   <table>
     <thead>
       <tr><th>Date</th><th>Admission No</th><th>Roll</th><th>Student Name</th><th>Class</th><th>Status</th><th>Time</th><th>Remarks</th></tr>

@@ -1,10 +1,12 @@
 "use client";
 
 import { useEffect, useState } from "react";
+import { usePathname } from "next/navigation";
 import { Download, Bell, X, Smartphone, CheckCircle2 } from "lucide-react";
 import { subscribeToPushNotifications, registerServiceWorker } from "@/lib/pushNotification";
 
 export default function PWAInstallPrompt() {
+  const pathname = usePathname();
   const [deferredPrompt, setDeferredPrompt] = useState<any>(null);
   const [showInstallBanner, setShowInstallBanner] = useState(false);
   const [isIOS, setIsIOS] = useState(false);
@@ -71,6 +73,7 @@ export default function PWAInstallPrompt() {
     }
   };
 
+  if (pathname?.startsWith("/school") || pathname?.startsWith("/portal")) return null;
   if (isStandalone && pushEnabled) return null;
 
   return (

@@ -5,7 +5,7 @@ from pydantic import BaseModel, ConfigDict
 import datetime
 
 from app.models.audit import AuditLog
-from app.api.deps import get_db, get_current_tenant_id
+from app.api.deps import get_db, get_current_tenant_id, require_roles
 
 router = APIRouter()
 
@@ -30,14 +30,16 @@ class AuditResponse(BaseModel):
 def log_event(
     event: AuditCreate,
     db: Session = Depends(get_db),
-    tenant_id: str = Depends(get_current_tenant_id)
+    tenant_id: str = Depends(get_current_tenant_id),
+    claims: dict = Depends(require_roles(["admin", "superadmin"])),
 ):
     """
     Core Event Bus: Records every action happening in EducationOS.
     """
+    actor_id = str(claims.get("user_id") or claims.get("sub") or "admin")
     new_log = AuditLog(
         tenant_id=tenant_id,
-        actor_id="Admin System", # Later, this will be fetched from current logged-in user
+        actor_id=actor_id,
         action_type=event.action_type,
         target_entity=event.target_entity,
         event_payload=event.event_payload,
@@ -52,7 +54,8 @@ def log_event(
 def get_recent_events(
     limit: int = 50,
     db: Session = Depends(get_db),
-    tenant_id: str = Depends(get_current_tenant_id)
+    tenant_id: str = Depends(get_current_tenant_id),
+    _=Depends(require_roles(["admin", "superadmin"])),
 ):
     """
     Fetch recent events (Used by Admin Dashboard & AI Context)

@@ -2,6 +2,7 @@
 
 import React, { useState, useMemo, useEffect } from "react";
 import Link from "next/link";
+import { resolveApiUrl } from "@/lib/api-client";
 import {
   Calculator,
   Building2,
@@ -61,8 +62,7 @@ export default function DynamicPricingCalculator() {
   // Authoritative quote synced from backend Decimal PricingEngine
   useEffect(() => {
     let active = true;
-    const base = (process.env.NEXT_PUBLIC_API_URL || "http://localhost:8000").replace(/\/$/, "");
-    fetch(`${base}/api/v1/billing/calculate-quote`, {
+    fetch(resolveApiUrl("/api/v1/billing/calculate-quote"), {
       method: "POST",
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify({

@@ -8,7 +8,7 @@ import { safeFetch } from "@/lib/apiClient";
 import { 
   Users, CheckCircle2, XCircle, GraduationCap, ShieldCheck, 
   ArrowUpRight, Fingerprint, BookOpen, Trophy, Plus, 
-  Sparkles, Wallet, Clock, Bot, FileText, Check,
+  Sparkles, Wallet, Clock, Bot, FileText, Check, Globe,
   HeartHandshake, ArrowRight, CalendarCheck, Calendar, AlertCircle
 } from "lucide-react";
 import ResponsiveDialog from "@/components/ui/ResponsiveDialog";
@@ -256,6 +256,13 @@ export default function DashboardOverviewPage() {
           const guarRes = await safeFetch<GuardianChildItem[]>("/api/v1/guardians/me/children");
           if (guarRes.data) setGuardianChildren(guarRes.data);
           if (guarRes.isOffline) setIsOfflineMode(true);
+        } else if (role === "finance_officer" || role === "accountant") {
+          const finRes = await safeFetch<typeof metrics>("/api/v1/finance/summary");
+          if (finRes.data) {
+            setMetrics(finRes.data);
+            setMetricsLoaded(true);
+          }
+          if (finRes.isOffline) setIsOfflineMode(true);
         }
       } catch (err) {
         console.error("Dashboard overview fetch error:", err);
@@ -279,6 +286,34 @@ export default function DashboardOverviewPage() {
             <span> অফলাইন মোড সক্রিয়: সর্বশেষ ক্যাশ করা ডেটা দেখানো হচ্ছে</span>
           </div>
           <span className="font-mono text-[10px] bg-amber-500/20 px-2 py-0.5 rounded">Cached Session</span>
+        </div>
+      )}
+
+      {/* 0. FINANCE OFFICER / ACCOUNTANT VIEW                                     */}
+      {/* ========================================================================= */}
+      {(userRole === "finance_officer" || userRole === "accountant") && (
+        <div className="bg-white dark:bg-[#0f0f11] border border-gray-200 dark:border-white/10 rounded-3xl p-6 shadow-sm space-y-4">
+          <div className="flex flex-col sm:flex-row justify-between items-start sm:items-center gap-4">
+            <div>
+              <span className="text-[10px] font-bold uppercase tracking-wider text-emerald-600 dark:text-emerald-400 bg-emerald-50 dark:bg-emerald-500/10 px-2 py-0.5 rounded">
+                Finance Workspace
+              </span>
+              <h2 className="text-xl font-black text-gray-900 dark:text-white mt-1">
+                {language === "EN" ? "Fee Collection & Ledger Control" : "ফি সংগ্রহ ও হিসাব নিয়ন্ত্রণ"}
+              </h2>
+              <p className="text-xs text-gray-500 dark:text-gray-400 mt-0.5">
+                {language === "EN"
+                  ? "Collect tuition fees, reconcile bKash/Nagad/Bank receipts, and review monthly financial statements."
+                  : "শিক্ষার্থীদের ফি সংগ্রহ, রসিদ ও মাসিক আর্থিক বিবরণী পরিচালনা করুন।"}
+              </p>
+            </div>
+            <Link
+              href="/dashboard/finance"
+              className="px-4 py-2.5 bg-blue-600 hover:bg-blue-700 text-white rounded-xl text-xs font-semibold shadow-sm transition-colors inline-flex items-center gap-1.5"
+            >
+              <span>{language === "EN" ? "Open Fee Ledger" : "ফি খাতা খুলুন"}</span>
+            </Link>
+          </div>
         </div>
       )}
 
@@ -310,10 +345,10 @@ export default function DashboardOverviewPage() {
 
             <div className="flex items-center gap-2">
               <Link
-                href="/dashboard/teachers"
+                href="/dashboard/profile"
                 className="px-4 py-2 bg-indigo-600 hover:bg-indigo-700 text-white rounded-xl text-xs font-semibold shadow-sm transition-colors flex items-center gap-1.5"
               >
-                <GraduationCap size={14} /> My Faculty 360° Profile
+                <GraduationCap size={14} /> My Faculty Profile
               </Link>
             </div>
           </div>
@@ -936,7 +971,13 @@ export default function DashboardOverviewPage() {
 
           <div className="space-y-3">
             <h3 className="text-xs font-bold uppercase tracking-wider text-gray-400">Direct Administrative Pipelines</h3>
-            <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
+            <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-5 gap-4">
+              <Link href="/dashboard/website" className="p-5 rounded-2xl bg-white dark:bg-[#0f0f11] border border-emerald-200 dark:border-emerald-500/30 hover:border-emerald-500 transition-all shadow-sm">
+                <Globe className="text-emerald-600 mb-3" size={24} />
+                <h4 className="font-bold text-sm text-gray-900 dark:text-white">Website &amp; CMS</h4>
+                <p className="text-xs text-gray-500 mt-1">Manage public school site, gallery &amp; leads</p>
+              </Link>
+
               <Link href="/dashboard/students" className="p-5 rounded-2xl bg-white dark:bg-[#0f0f11] border border-gray-200 dark:border-white/10 hover:border-blue-500/50 transition-all shadow-sm">
                 <Plus className="text-gray-400 mb-3" size={24} />
                 <h4 className="font-bold text-sm text-gray-900 dark:text-white">New Admission</h4>
@@ -963,6 +1004,35 @@ export default function DashboardOverviewPage() {
             </div>
           </div>
         </>
+      )}
+
+      {(userRole === "content_manager" ||
+        userRole === "admission_officer" ||
+        userRole === "academic_coordinator" ||
+        userRole === "auditor") && (
+        <div className="space-y-4">
+          <div className="rounded-3xl bg-white dark:bg-[#0f0f11] border border-gray-200 dark:border-white/10 p-6 flex flex-col sm:flex-row sm:items-center justify-between gap-4">
+            <div className="space-y-1">
+              <div className="inline-flex items-center gap-1.5 text-xs font-bold text-emerald-600">
+                <Globe size={15} />
+                <span>Institutional Website &amp; Lead CRM</span>
+              </div>
+              <h2 className="text-xl font-bold text-gray-900 dark:text-white">
+                Manage Public Website Content, Notices &amp; Admission Leads
+              </h2>
+              <p className="text-xs text-gray-500">
+                All updates synchronize cleanly with Education OS without duplicate data entry.
+              </p>
+            </div>
+            <Link
+              href="/dashboard/website"
+              className="inline-flex items-center gap-2 px-5 py-3 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-bold shrink-0"
+            >
+              <span>Open Website &amp; CMS</span>
+              <ArrowRight size={14} />
+            </Link>
+          </div>
+        </div>
       )}
 
       {/* ================= MONTH-END ADMIN PREVIEW MODAL ================= */}

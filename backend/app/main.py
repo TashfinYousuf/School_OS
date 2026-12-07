@@ -30,6 +30,15 @@ from app.models.notice import Notice
 from app.models.result import StudentResult
 from app.models.tenant import SchoolProfile
 from app.models.finance import FeePayment
+from app.models.domain import TenantDomain
+from app.models.website import (
+    WebsiteConfig,
+    WebsiteContentRevision,
+    WebsiteGalleryAlbum,
+    WebsiteGalleryItem,
+    AdmissionLead,
+    WebsiteSyncEvent,
+)
 from app.models.workspace import Workspace, WorkspaceMembership
 from app.models.subscription import InstitutionSubscription
 
@@ -55,7 +64,10 @@ from app.api.endpoints import analytics
 from app.api.endpoints import teacher_diary
 from app.api.endpoints import learning_studio
 from app.api.endpoints import billing
+from app.api.endpoints import domains as domains_endpoints
 from app.api.endpoints import email as email_endpoints
+from app.api.endpoints import website as website_endpoints
+from app.services.domain_service import is_allowed_dynamic_origin
 
 from app.api.endpoints.dashboard import router as dashboard_router
 from app.api.endpoints.question_papers import router as qp_router
@@ -188,9 +200,16 @@ cors_origin_regex = getattr(
     r"^https://([a-zA-Z0-9_-]+\.)?(vercel\.app|schoolos\.app|educationosbd\.com)$",
 )
 
+class DynamicTenantCORSMiddleware(CORSMiddleware):
+    def is_allowed_origin(self, origin: str) -> bool:
+        if super().is_allowed_origin(origin):
+            return True
+        return is_allowed_dynamic_origin(origin)
+
+
 app.add_middleware(RequestContextMiddleware)
 app.add_middleware(
-    CORSMiddleware,
+    DynamicTenantCORSMiddleware,
     allow_origins=cors_origins,
     allow_origin_regex=cors_origin_regex,
     allow_credentials=True,
@@ -230,6 +249,9 @@ app.include_router(notifications_router, prefix=f"{settings.API_V1_STR}/notifica
 app.include_router(billing.router, prefix=f"{settings.API_V1_STR}/billing", tags=["SaaS Subscription & Billing"])
 app.include_router(email_endpoints.router, prefix=f"{settings.API_V1_STR}/email", tags=["Production Email & Compliance"])
 app.include_router(email_endpoints.webhook_router, prefix=f"{settings.API_V1_STR}/webhooks", tags=["Provider Webhooks"])
+app.include_router(domains_endpoints.router, prefix=f"{settings.API_V1_STR}/domains", tags=["Multi-Tenant Domains"])
+app.include_router(website_endpoints.public_router, prefix=f"{settings.API_V1_STR}/public/site", tags=["Public Institutional Website"])
+app.include_router(website_endpoints.admin_router, prefix=f"{settings.API_V1_STR}/website/admin", tags=["Institutional Website CMS & Lead CRM"])
 app.include_router(workspaces.router, prefix=f"{settings.API_V1_STR}/workspaces", tags=["Workspaces & School vs Academy Switcher"])
 
 

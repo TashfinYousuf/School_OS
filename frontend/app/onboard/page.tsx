@@ -2,6 +2,7 @@
 
 import React, { useState, useEffect, useMemo, Suspense } from "react";
 import Link from "next/link";
+import { resolveApiUrl } from "@/lib/api-client";
 import { useRouter, useSearchParams } from "next/navigation";
 import {
   School,
@@ -179,8 +180,7 @@ function OnboardForm() {
 
   useEffect(() => {
     let active = true;
-    const base = (process.env.NEXT_PUBLIC_API_URL || "http://localhost:8000").replace(/\/$/, "");
-    fetch(`${base}/api/v1/billing/calculate-quote`, {
+    fetch(resolveApiUrl("/api/v1/billing/calculate-quote"), {
       method: "POST",
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify({

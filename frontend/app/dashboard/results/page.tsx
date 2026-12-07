@@ -298,7 +298,7 @@ export default function ResultsGradingPage() {
                     : "text-gray-500 hover:text-gray-900 dark:hover:text-white"
                 }`}
               >
-                {c.name} ({c.class_name})
+                {c.student_name || c.name || "Student"} ({c.class_name})
               </button>
             ))}
           </div>
@@ -339,7 +339,8 @@ export default function ResultsGradingPage() {
                 <span>বিষয়ভিত্তিক ফলাফল ও মূল্যায়ন বিবরণী</span>
               </div>
 
-              <table className="w-full text-left text-xs">
+              <div className="overflow-x-auto">
+              <table className="w-full text-left text-xs min-w-[480px]">
                 <thead className="bg-gray-50 dark:bg-white/[0.02] border-b border-gray-200 dark:border-white/10 text-gray-400 uppercase font-mono text-[10px]">
                   <tr>
                     <th className="p-3.5">Subject</th>
@@ -365,6 +366,7 @@ export default function ResultsGradingPage() {
                   ))}
                 </tbody>
               </table>
+              </div>
             </div>
           </div>
         ) : (

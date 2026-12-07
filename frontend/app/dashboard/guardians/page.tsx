@@ -120,6 +120,11 @@ export default function GuardianDirectoryPage() {
   const [linkError, setLinkError] = useState<string | null>(null);
 
   const fetchGuardians = async () => {
+    const role = (typeof window !== "undefined" ? localStorage.getItem("user_role") : "")?.toLowerCase();
+    if (role !== "admin" && role !== "superadmin") {
+      setLoading(false);
+      return;
+    }
     setLoading(true);
     try {
       const q = search ? `?search=${encodeURIComponent(search)}` : "";

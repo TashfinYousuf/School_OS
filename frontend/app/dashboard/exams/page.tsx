@@ -134,7 +134,14 @@ export default function QuestionBankStudioPage() {
         fetchSavedPapers();
       } else {
         const errData = await res.json().catch(() => ({}));
-        setGenerationError(errData.detail || "Failed to generate paper draft.");
+        const rawDetail = errData?.detail;
+        const formatted =
+          typeof rawDetail === "string"
+            ? rawDetail
+            : Array.isArray(rawDetail)
+            ? rawDetail.map((e: any) => String(e?.msg || "Validation error")).join(" • ")
+            : "Failed to generate paper draft.";
+        setGenerationError(formatted);
       }
     } catch {
       setGenerationError("Network error contacting AI Generation Gateway.");

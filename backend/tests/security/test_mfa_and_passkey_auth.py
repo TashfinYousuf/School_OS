@@ -241,7 +241,7 @@ def test_webauthn_passkey_lifecycle():
     assert "challenge" in login_ch_data
     assert any(c["id"] == credential_id for c in login_ch_data["allowCredentials"])
 
-    # 4. Login Verify
+    # 4. Login Verify: Fail closed until FIDO2/COSE cryptographic verification is implemented
     login_verify_res = client.post(
         "/api/v1/auth/passkey/login-verify",
         json={
@@ -251,12 +251,8 @@ def test_webauthn_passkey_lifecycle():
             "clientDataJSON": "sample_client_data",
         }
     )
-    assert login_verify_res.status_code == 200
-    login_res_data = login_verify_res.json()
-    assert "access_token" in login_res_data
-    assert "refresh_token" in login_res_data
-    assert login_res_data["user"]["email"] == email
-    assert login_res_data["user"]["role"] == "teacher"
+    assert login_verify_res.status_code == 501
+    assert "disabled pending" in login_verify_res.json()["detail"].lower()
 
 
 def test_platform_owner_login_mfa_flow():
