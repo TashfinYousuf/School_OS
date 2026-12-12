@@ -272,6 +272,35 @@ describe("Multi-Tenant Domain Resolution & Env Consolidation", () => {
     assert.equal(subRobots.action, "rewrite_site");
     assert.equal(subRobots.rewritePath, "/school/school-a/robots.txt");
     assert.equal(subRobots.preventIndexing, true);
+
+    const adminRoot = evaluateDomainRoutingDecision("admin.school-a.com", "/", "", {
+      found: true,
+      is_platform_host: false,
+      tenant_id: "t-a",
+      hostname: "admin.school-a.com",
+      canonical_hostname: "school-a.com",
+      domain_type: "custom_domain",
+      should_redirect: true,
+      website_slug: "school-a",
+      website_published: true,
+    });
+    assert.equal(adminRoot.action, "redirect_admin_login");
+    assert.equal(adminRoot.statusCode, 307);
+    assert.equal(adminRoot.preventIndexing, true);
+
+    const adminLogin = evaluateDomainRoutingDecision("admin.school-a.com", "/login", "?tab=staff", {
+      found: true,
+      is_platform_host: false,
+      tenant_id: "t-a",
+      hostname: "admin.school-a.com",
+      canonical_hostname: "school-a.com",
+      domain_type: "custom_domain",
+      should_redirect: true,
+      website_slug: "school-a",
+      website_published: true,
+    });
+    assert.equal(adminLogin.action, "next");
+    assert.equal(adminLogin.preventIndexing, true);
   });
 });
 

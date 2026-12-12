@@ -65,6 +65,7 @@ export default function SchoolSiteShell({
   const [openDropdown, setOpenDropdown] = useState<string | null>(null);
   const [mobileExpanded, setMobileExpanded] = useState<Record<string, boolean>>({});
   const [isScrolled, setIsScrolled] = useState(false);
+  const [logoFailed, setLogoFailed] = useState(false);
 
   const isBn = language === "BN";
   const brand = site.brand_identity || {};
@@ -310,9 +311,14 @@ export default function SchoolSiteShell({
                     isScrolled ? "w-10 h-10" : "w-12 h-12"
                   }`}
                 >
-                  {logoSrc ? (
+                  {logoSrc && !logoFailed ? (
                     // eslint-disable-next-line @next/next/no-img-element
-                    <img src={logoSrc} alt={schoolName} className="w-full h-full object-cover" />
+                    <img
+                      src={logoSrc}
+                      alt={schoolName}
+                      className="w-full h-full object-cover"
+                      onError={() => setLogoFailed(true)}
+                    />
                   ) : (
                     <span className="font-bold text-sm tracking-wider text-[#F6D78F]">{shortCode}</span>
                   )}
@@ -576,9 +582,14 @@ export default function SchoolSiteShell({
               <div className="lg:col-span-4 space-y-4">
                 <div className="flex items-center gap-3">
                   <div className="w-12 h-12 rounded-full border-2 border-[#D9A441] bg-[#285C91] flex items-center justify-center shrink-0 overflow-hidden">
-                    {logoSrc ? (
+                    {logoSrc && !logoFailed ? (
                       // eslint-disable-next-line @next/next/no-img-element
-                      <img src={logoSrc} alt={schoolName} className="w-full h-full object-cover" />
+                      <img
+                        src={logoSrc}
+                        alt={schoolName}
+                        className="w-full h-full object-cover"
+                        onError={() => setLogoFailed(true)}
+                      />
                     ) : (
                       <span className="font-bold text-xs text-[#F3CF7A]">{shortCode}</span>
                     )}

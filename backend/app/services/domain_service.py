@@ -813,6 +813,7 @@ def resolve_public_hostname(db: Session, raw_hostname: str) -> Optional[Resolved
         primary is not None
         and canonical_host != matched.domain
         and canonical_host != hostname
+        and not matched.domain.lower().startswith("admin.")
     )
 
     profile = get_institution_profile(db, str(matched.tenant_id))

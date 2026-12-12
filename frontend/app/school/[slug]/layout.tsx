@@ -4,6 +4,7 @@ import { headers } from "next/headers";
 import { notFound } from "next/navigation";
 import Script from "next/script";
 import SchoolSiteShell from "@/components/school-site/SchoolSiteShell";
+import { SCHOOL_SUBPAGE_SEO, normalizeSchoolSubpath } from "@/lib/school-metadata";
 import {
   fetchPublicBootstrap,
   fetchPublicBootstrapForMetadata,
@@ -21,6 +22,7 @@ export async function generateMetadata({
   const hdrs = await headers();
   const previewToken = hdrs.get("x-educationos-preview-token");
   const canonicalHostHdr = hdrs.get("x-educationos-canonical-host");
+  const pathnameHdr = hdrs.get("x-educationos-pathname");
   const preventIndexing = hdrs.get("x-educationos-prevent-indexing") === "1";
 
   const site = await fetchPublicBootstrapForMetadata(slug, previewToken);
@@ -34,7 +36,10 @@ export async function generateMetadata({
     seo.meta_description_en || `Official website of ${brand.school_name || "Institution"}.`;
   const canonicalDomain =
     canonicalHostHdr || seo.canonical_domain || site.domain?.canonical_hostname;
-  const canonicalUrl = canonicalDomain ? `https://${canonicalDomain}` : undefined;
+  const subpath = normalizeSchoolSubpath(pathnameHdr);
+  const canonicalUrl = canonicalDomain
+    ? `https://${canonicalDomain}${subpath === "/" ? "" : subpath}`
+    : undefined;
   const ogImg = resolvePublicMediaUrl(
     seo.og_image_url || brand.hero_image_url || brand.logo_url,
     site.slug,
@@ -57,6 +62,8 @@ export async function generateMetadata({
       type: "website",
       url: canonicalUrl,
       siteName: brand.school_name || title,
+      locale: "en_US",
+      alternateLocale: ["bn_BD"],
       images: ogImg ? [{ url: ogImg, alt: brand.school_name || title }] : undefined,
     },
     twitter: {
@@ -79,6 +86,7 @@ export default async function SchoolSiteLayout({
   const hdrs = await headers();
   const previewToken = hdrs.get("x-educationos-preview-token");
   const basePathHdr = hdrs.get("x-educationos-base-path");
+  const pathnameHdr = hdrs.get("x-educationos-pathname");
   const effectiveBasePath = basePathHdr !== null ? basePathHdr : `/school/${slug}`;
 
   const site = await fetchPublicBootstrap(slug, previewToken);
@@ -92,14 +100,16 @@ export default async function SchoolSiteLayout({
   const effectiveCanonicalDomain =
     canonicalHostHdr || seo.canonical_domain || site.domain?.canonical_hostname;
   const canonicalUrl = effectiveCanonicalDomain ? `https://${effectiveCanonicalDomain}` : undefined;
+  const subpath = normalizeSchoolSubpath(pathnameHdr);
+  const logoSrc = resolvePublicMediaUrl(brand.logo_url, site.slug, previewToken);
 
-  // Verified-facts-only EducationalOrganization JSON-LD (zero unverified EIIN/founding year/rankings)
-  const jsonLd: Record<string, unknown> = {
-    "@context": "https://schema.org",
-    "@type": "School",
+  // Verified-facts-only School + EducationalOrganization JSON-LD (zero unverified EIIN/founding year/rankings)
+  const orgNode: Record<string, unknown> = {
+    "@type": ["School", "EducationalOrganization"],
     name: brand.school_name,
     ...(brand.school_name_bn ? { alternateName: brand.school_name_bn } : {}),
     ...(canonicalUrl ? { url: canonicalUrl } : {}),
+    ...(logoSrc ? { logo: logoSrc } : {}),
     ...(brand.primary_phone ? { telephone: brand.primary_phone } : {}),
     ...(brand.email ? { email: brand.email } : {}),
     ...(brand.address
@@ -113,6 +123,33 @@ export default async function SchoolSiteLayout({
         }
       : {}),
     ...(brand.facebook_url ? { sameAs: [brand.facebook_url] } : {}),
+  };
+
+  const graphNodes: Record<string, unknown>[] = [orgNode];
+  const subpageMeta = subpath !== "/" ? SCHOOL_SUBPAGE_SEO[subpath] : undefined;
+  if (canonicalUrl && subpageMeta) {
+    graphNodes.push({
+      "@type": "BreadcrumbList",
+      itemListElement: [
+        {
+          "@type": "ListItem",
+          position: 1,
+          name: brand.school_name || "Home",
+          item: canonicalUrl,
+        },
+        {
+          "@type": "ListItem",
+          position: 2,
+          name: subpageMeta.labelEn,
+          item: `${canonicalUrl}${subpath}`,
+        },
+      ],
+    });
+  }
+
+  const jsonLd: Record<string, unknown> = {
+    "@context": "https://schema.org",
+    "@graph": graphNodes,
   };
 
   return (

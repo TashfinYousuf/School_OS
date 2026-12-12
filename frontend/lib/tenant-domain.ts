@@ -195,6 +195,31 @@ export function evaluateDomainRoutingDecision(
     ? normalizeRequestHostname(resolved.canonical_hostname)
     : cleanHost;
   const isPlatformSubdomain = resolved.domain_type === "platform_subdomain";
+  const hasSeparatePrimary =
+    Boolean(canonicalCandidate) &&
+    canonicalCandidate !== cleanHost &&
+    isValidCanonicalRedirectTarget(cleanHost, canonicalCandidate);
+  const effectiveCanonical = hasSeparatePrimary ? canonicalCandidate : cleanHost;
+  const preventIndexing = Boolean(
+    (isPlatformSubdomain && hasSeparatePrimary) || cleanHost.startsWith("admin.")
+  );
+
+  // Dedicated tenant admin entry hostname (admin.<domain>) routes to tenant staff login rather than apex site
+  if (cleanHost.startsWith("admin.")) {
+    if (pathname === "/" || pathname === "/portal") {
+      return {
+        action: "redirect_admin_login",
+        statusCode: 307,
+        canonicalHost: effectiveCanonical,
+        preventIndexing: true,
+      };
+    }
+    return {
+      action: "next",
+      canonicalHost: effectiveCanonical,
+      preventIndexing: true,
+    };
+  }
 
   // Canonical 308 redirect for custom-domain aliases (e.g. www -> apex or apex -> www)
   if (
@@ -208,22 +233,6 @@ export function evaluateDomainRoutingDecision(
       targetUrl: `https://${canonicalCandidate}${pathname}${search}`,
       canonicalHost: canonicalCandidate,
       preventIndexing: false,
-    };
-  }
-
-  const hasSeparatePrimary =
-    Boolean(canonicalCandidate) &&
-    canonicalCandidate !== cleanHost &&
-    isValidCanonicalRedirectTarget(cleanHost, canonicalCandidate);
-  const effectiveCanonical = hasSeparatePrimary ? canonicalCandidate : cleanHost;
-  const preventIndexing = Boolean(isPlatformSubdomain && hasSeparatePrimary);
-
-  if (cleanHost.startsWith("admin.") && pathname === "/") {
-    return {
-      action: "redirect_admin_login",
-      statusCode: 307,
-      canonicalHost: effectiveCanonical,
-      preventIndexing: true,
     };
   }
 

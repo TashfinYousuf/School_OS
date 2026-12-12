@@ -461,6 +461,20 @@ def test_dual_host_www_canonical_redirect_and_masked_verification_secret(isolate
         assert res_sub.json()["website_slug"] == "dualhost"
         assert res_sub.json()["website_published"] is True
 
+        # Dedicated admin.<domain> entry resolves to tenant without forcing marketing-site redirect
+        admin_sub = register_custom_domain(isolated_domain_db, tenant_id=tid, raw_domain="admin.dualhostbd.com", actor_id=str(admin_uid))
+        verify_domain_ownership(
+            isolated_domain_db,
+            tenant_id=tid,
+            domain_id=admin_sub.id,
+            dns_resolver=lambda fqdn, rtype: [admin_sub.verification_token] if rtype == "TXT" else [DNS_CNAME_TARGET],
+            tls_checker=lambda h: ("active", None),
+        )
+        res_admin_host = client.get("/api/v1/domains/resolve?hostname=admin.dualhostbd.com")
+        assert res_admin_host.status_code == 200
+        assert res_admin_host.json()["should_redirect"] is False
+        assert res_admin_host.json()["tenant_id"] == str(tid)
+
         # include_www works for Bangladeshi 2nd-level TLDs (.edu.bd, .com.bd)
         r_edu_bd = client.post(
             "/api/v1/domains/custom",

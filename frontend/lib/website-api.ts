@@ -412,6 +412,9 @@ async function fetchPublicJson<T>(path: string): Promise<T | null> {
   }
 
   if (!res.ok) {
+    if ((res.status === 401 || res.status === 403) && path.includes("preview_token=")) {
+      return null;
+    }
     console.error("[website-api] Upstream HTTP error calling public site API", {
       path,
       status: res.status,

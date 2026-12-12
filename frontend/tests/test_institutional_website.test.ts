@@ -90,6 +90,16 @@ describe("Institutional Website & Unified CMS Frontend Suite", () => {
         `Missing required institutional website route: ${rel}`
       );
     }
+
+    const schoolMetaSrc = fs.readFileSync(path.join(root, "lib/school-metadata.ts"), "utf-8");
+    for (const subpath of [
+      "/about", "/mission-vision", "/principal-message", "/administration",
+      "/academics", "/programs", "/fee-structure", "/class-routine",
+      "/exam-schedule", "/marks-distribution", "/events", "/parent-portal",
+      "/admissions", "/notices", "/gallery", "/teachers", "/contact",
+    ]) {
+      assert.ok(schoolMetaSrc.includes(`"${subpath}"`), `Missing SEO definition for ${subpath}`);
+    }
   });
 
   it("distinguishes genuine unknown-slug 404 from upstream route, server, and network failures", async () => {
@@ -111,6 +121,13 @@ describe("Institutional Website & Unified CMS Frontend Suite", () => {
           headers: { "Content-Type": "application/json" },
         })) as typeof fetch;
       assert.equal(await fetchPublicBootstrap("unpublished-school"), null);
+
+      globalThis.fetch = (async () =>
+        new Response(JSON.stringify({ detail: "Invalid or expired website preview token." }), {
+          status: 403,
+          headers: { "Content-Type": "application/json" },
+        })) as typeof fetch;
+      assert.equal(await fetchPublicBootstrap("kidsshine", "bad-preview-token"), null);
 
       globalThis.fetch = (async () =>
         new Response(JSON.stringify({ detail: "Not Found" }), {

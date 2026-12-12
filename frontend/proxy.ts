@@ -1,7 +1,9 @@
 // frontend/proxy.ts
 import { NextResponse, type NextRequest } from "next/server";
 import {
+  PUBLIC_SCHOOL_PATHS,
   evaluateDomainRoutingDecision,
+  extractPlatformSubdomainSlug,
   isPlatformControlHost,
   normalizeRequestHostname,
   resolvePublicDomain,
@@ -44,9 +46,15 @@ export async function proxy(request: NextRequest) {
 
   // Platform root / control hostnames (www.educationosbd.com, educationosbd.com, *.vercel.app, localhost)
   if (!hostname || isPlatformControlHost(hostname)) {
+    const reqHeaders = new Headers(request.headers);
+    const schoolPathMatch = pathname.match(/^\/school\/[^/]+(\/.*)?$/);
+    if (schoolPathMatch) {
+      reqHeaders.set("x-educationos-pathname", schoolPathMatch[1] || "/");
+    }
     if (previewToken) {
-      const reqHeaders = new Headers(request.headers);
       reqHeaders.set("x-educationos-preview-token", previewToken);
+    }
+    if (schoolPathMatch || previewToken) {
       return NextResponse.next({ request: { headers: reqHeaders } });
     }
     return NextResponse.next();
@@ -64,8 +72,28 @@ export async function proxy(request: NextRequest) {
     return res;
   }
 
-  // Backend temporarily waking from idle: allow /login and /portal client-side wake retry rather than false 404
+  // Backend temporarily waking from idle: preserve platform subdomain routing without exposing SaaS root / false 404
   if (!lookup.ok || !lookup.data) {
+    const fallbackSlug = extractPlatformSubdomainSlug(hostname);
+    if (
+      fallbackSlug &&
+      (PUBLIC_SCHOOL_PATHS.has(pathname) ||
+        pathname === "/sitemap.xml" ||
+        pathname === "/robots.txt")
+    ) {
+      const fallbackHeaders = new Headers(request.headers);
+      fallbackHeaders.set("x-educationos-website-slug", fallbackSlug);
+      fallbackHeaders.set("x-educationos-hostname", hostname);
+      fallbackHeaders.set("x-educationos-canonical-host", hostname);
+      fallbackHeaders.set("x-educationos-pathname", pathname);
+      fallbackHeaders.set("x-educationos-base-path", "");
+      if (previewToken) fallbackHeaders.set("x-educationos-preview-token", previewToken);
+      const siteUrl = request.nextUrl.clone();
+      siteUrl.pathname = pathname === "/" ? `/school/${fallbackSlug}` : `/school/${fallbackSlug}${pathname}`;
+      const res = NextResponse.rewrite(siteUrl, { request: { headers: fallbackHeaders } });
+      res.headers.set("Vary", "Host, X-Forwarded-Host");
+      return res;
+    }
     return NextResponse.next();
   }
 
@@ -91,6 +119,7 @@ export async function proxy(request: NextRequest) {
   requestHeaders.set("x-educationos-hostname", hostname);
   requestHeaders.set("x-educationos-canonical-host", decision.canonicalHost);
   requestHeaders.set("x-educationos-prevent-indexing", decision.preventIndexing ? "1" : "0");
+  requestHeaders.set("x-educationos-pathname", pathname);
   requestHeaders.set("x-educationos-base-path", "");
 
   if (decision.action === "redirect_admin_login") {

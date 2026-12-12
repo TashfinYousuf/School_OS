@@ -92,6 +92,7 @@ export default function HeroSlider({
   const [isTabHidden, setIsTabHidden] = useState(false);
   const [prefersReducedMotion, setPrefersReducedMotion] = useState(false);
   const [timerResetTick, setTimerResetTick] = useState(0);
+  const [logoFailed, setLogoFailed] = useState(false);
 
   const safeIndex = activeIndex % slides.length;
   const current = slides[safeIndex];
@@ -348,9 +349,14 @@ export default function HeroSlider({
                 ) : (
                   <div className="h-full w-full flex flex-col items-center justify-center p-8 text-center space-y-4 bg-gradient-to-br from-[#FAF9F5] via-[#EEF4F9] to-white">
                     <div className="w-20 h-20 rounded-full border-2 border-[#D9A441] bg-[#173B67] flex items-center justify-center overflow-hidden shadow-sm">
-                      {logoSrc ? (
+                      {logoSrc && !logoFailed ? (
                         // eslint-disable-next-line @next/next/no-img-element
-                        <img src={logoSrc} alt={schoolName} className="w-full h-full object-cover" />
+                        <img
+                          src={logoSrc}
+                          alt={schoolName}
+                          className="w-full h-full object-cover"
+                          onError={() => setLogoFailed(true)}
+                        />
                       ) : (
                         <GraduationCap size={34} className="text-[#D9A441]" />
                       )}
